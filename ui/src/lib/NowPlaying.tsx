@@ -31,6 +31,12 @@ const TEMPOS = [
 const round =
   "grid size-[42px] place-items-center rounded-full border border-line bg-panel-2 text-text hover:border-faint";
 
+/** Which channels are muted: the Game Boy's four, or the tracks of the GBA song playing. */
+export function useMuted(library: Library): boolean[] {
+  const tracks = useTick((tick) => tick?.tracks ?? false);
+  return tracks ? library.trackMuted : library.muted;
+}
+
 export function useSong(library: Library): SongView | undefined {
   const rom = useTick((tick) => tick?.rom ?? null);
   const current = useTick((tick) => tick?.current ?? null);
@@ -54,6 +60,9 @@ export default memo(function NowPlaying({
 }) {
   const [volume, setVolume] = useState(library.volume);
   useEffect(() => setVolume(library.volume), [library.volume]);
+  // A GBA plays from its line out: the GBC's speaker and headphones are not its own.
+  const rom = useTick((tick) => tick?.rom ?? null);
+  const gba = library.roms.find((r) => r.id === rom)?.gba ?? false;
 
   return (
     <aside className="flex flex-col gap-3.5 overflow-y-auto bg-panel px-[18px] py-3.5">
@@ -95,18 +104,22 @@ export default memo(function NowPlaying({
         </Row>
 
         <Row icon="speaker" label={t("output")}>
-          <Segmented
-            label={t("output")}
-            options={PROFILES.map((profile) => ({
-              value: profile,
-              text: t(`output_${profile}`),
-              title: t(`output_${profile}_hint`),
-            }))}
-            value={library.profile}
-            onChange={(profile) => api.setProfile(profile, library.speakerNoise)}
-            small
-          />
-          {library.profile !== "line" && (
+          <Tip text={gba ? t("output_gba") : undefined}>
+            <div className={gba ? "pointer-events-none opacity-45" : ""} aria-disabled={gba}>
+              <Segmented
+                label={t("output")}
+                options={PROFILES.map((profile) => ({
+                  value: profile,
+                  text: t(`output_${profile}`),
+                  title: t(`output_${profile}_hint`),
+                }))}
+                value={gba ? "line" : library.profile}
+                onChange={(profile) => api.setProfile(profile, library.speakerNoise)}
+                small
+              />
+            </div>
+          </Tip>
+          {!gba && library.profile !== "line" && (
             <Toggle
               checked={library.speakerNoise}
               onChange={(on) => api.setProfile(library.profile, on)}
@@ -209,6 +222,7 @@ function Lcd({
   onBig: () => void;
 }) {
   const song = useSong(library);
+  const muted = useMuted(library);
   const rom = useTick((tick) => tick?.rom ?? null);
   const state = useTick((tick) => tick?.state ?? "none");
   // Audio files have no channels to show the notes of.
@@ -248,11 +262,7 @@ function Lcd({
           onClick={() => api.setNotes(!library.notes)}
           aria-label={channels ? switchTo : undefined}
         >
-          {notes ? (
-            <Notes muted={library.muted} keyboard={18} frameWidth={2} />
-          ) : (
-            <Scope volume={volume} />
-          )}
+          {notes ? <Notes muted={muted} keyboard={18} frameWidth={2} /> : <Scope volume={volume} />}
         </button>
       </Tip>
     </div>
@@ -502,32 +512,68 @@ export function Transport({ t }: { t: Translate }) {
   );
 }
 
-/** The APU's channels, while a game is in the output: audio files have none. */
+/** The channels, while a game is in the output: the Game Boy's four, or the tracks of the GBA
+ * song playing. Audio files have none. */
 function GameChannels({ library, t }: { library: Library; t: Translate }) {
   const rom = useTick((tick) => tick?.rom ?? null);
+  const tracks = useTick((tick) => tick?.tracks ?? false);
+  const count = useTick((tick) => tick?.channels ?? 0);
   if (library.roms.find((r) => r.id === rom)?.folder) return null;
-  return <Channels library={library} t={t} />;
+  if (tracks) {
+    const names = Array.from({ length: count }, (_, i) => t("channel_track", { n: i + 1 }));
+    return (
+      <Channels
+        names={names}
+        muted={library.trackMuted}
+        volumes={library.trackVolumes}
+        t={t}
+        compact
+      />
+    );
+  }
+  return (
+    <Channels
+      names={CHANNELS.map((key) => t(key))}
+      muted={library.muted}
+      volumes={library.channelVolumes}
+      t={t}
+    />
+  );
 }
 
 // The meters run from accent-2 to accent, or between --meter-start and --meter-end where a
 // palette or theme sets them (clear: pale mint to emerald, its accent being for text). The tip shows the
 // end colour, so that is the stronger one. They are moved straight from animation frames (scaleX / translateX), with a slowly
 // falling peak marker, so the channel buttons themselves render only when mute changes.
-function Channels({ library, t }: { library: Library; t: Translate }) {
+function Channels({
+  names,
+  muted: mutedAll,
+  volumes: library,
+  t,
+  compact = false,
+}: {
+  names: string[];
+  muted: boolean[];
+  volumes: number[];
+  t: Translate;
+  /** Less padding, for a GBA song's many tracks. */
+  compact?: boolean;
+}) {
   const levels = useRef<(HTMLSpanElement | null)[]>([]);
   const peaks = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
     let frame = 0;
     let seen: unknown = undefined;
-    const held = [0, 0, 0, 0];
+    const held: number[] = [];
     const update = () => {
       frame = requestAnimationFrame(update);
       const tick = tickStore.get();
       if (tick === seen) return;
       seen = tick;
-      const now = tick?.levels ?? [0, 0, 0, 0];
-      for (let ch = 0; ch < 4; ch++) {
+      const now = tick?.levels ?? [];
+      for (let ch = 0; ch < levels.current.length; ch++) {
+        held[ch] ??= 0;
         const level = Math.min(now[ch] ?? 0, 1);
         held[ch] = Math.max(level, held[ch] - 0.012);
         const bar = levels.current[ch];
@@ -542,19 +588,21 @@ function Channels({ library, t }: { library: Library; t: Translate }) {
 
   // Kept here while a slider is dragged, as the whole volume is (the Rust side does not send
   // the library back for it).
-  const [volumes, setVolumes] = useState(library.channelVolumes);
-  useEffect(() => setVolumes(library.channelVolumes), [library.channelVolumes]);
+  const [volumes, setVolumes] = useState(library);
+  useEffect(() => setVolumes(library), [library]);
+  levels.current.length = names.length;
+  peaks.current.length = names.length;
 
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {CHANNELS.map((key, ch) => {
-        const muted = library.muted[ch];
+    <div className={`grid grid-cols-2 ${compact ? "gap-1.5" : "gap-2"}`}>
+      {names.map((name, ch) => {
+        const muted = mutedAll[ch] ?? false;
         return (
           <div
-            key={key}
-            className={`flex flex-col gap-1 rounded-[9px] border border-line bg-panel-2 px-2.5 pt-[9px] pb-1 hover:border-faint ${
-              muted ? "opacity-45" : ""
-            }`}
+            key={ch}
+            className={`flex flex-col gap-1 rounded-[9px] border border-line bg-panel-2 px-2.5 ${
+              compact ? "pt-1.5 pb-0.5" : "pt-[9px] pb-1"
+            } hover:border-faint ${muted ? "opacity-45" : ""}`}
           >
             <Tip text={muted ? t("unmute") : t("mute")}>
               <button
@@ -570,7 +618,7 @@ function Channels({ library, t }: { library: Library; t: Translate }) {
                         : "bg-accent shadow-[0_0_6px_var(--accent-edge,var(--accent))]"
                     }`}
                   />
-                  <span className={`flex-1 ${muted ? "line-through" : ""}`}>{t(key)}</span>
+                  <span className={`flex-1 ${muted ? "line-through" : ""}`}>{name}</span>
                 </span>
                 {/* bg as it looks over the backdrop, whatever is under the meter. */}
                 <span className="relative h-1.5 overflow-hidden rounded-[3px] [background:linear-gradient(var(--bg),var(--bg)),var(--backdrop)]">
@@ -591,12 +639,12 @@ function Channels({ library, t }: { library: Library; t: Translate }) {
               </button>
             </Tip>
             <VolumeSlider
-              value={volumes[ch]}
+              value={volumes[ch] ?? 1}
               onChange={(v) => {
-                setVolumes((all) => all.map((old, i) => (i === ch ? v : old)) as typeof all);
+                setVolumes((all) => all.map((old, i) => (i === ch ? v : old)));
                 api.setChannelVolume(ch, v);
               }}
-              label={t("channel_volume", { name: t(key) })}
+              label={t("channel_volume", { name })}
               small
             />
           </div>

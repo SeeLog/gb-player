@@ -26,6 +26,7 @@ use crate::length::{SongLength, FRAME_RATE};
 
 pub const GEN1: &str = "pokemon-gen1";
 pub const GEN2: &str = "pokemon-gen2";
+pub const GEN3: &str = "pokemon-gen3";
 
 /// Language used when a name is missing in the chosen one.
 pub const FALLBACK_LANGUAGE: &str = "en";
@@ -57,6 +58,14 @@ const BUILTIN: &[Builtin] = &[
         locales: &[
             ("en", include_str!("../../../songdb/pokemon-gen2/en.toml")),
             ("ja", include_str!("../../../songdb/pokemon-gen2/ja.toml")),
+        ],
+    },
+    Builtin {
+        series: GEN3,
+        songs: include_str!("../../../songdb/pokemon-gen3/songs.toml"),
+        locales: &[
+            ("en", include_str!("../../../songdb/pokemon-gen3/en.toml")),
+            ("ja", include_str!("../../../songdb/pokemon-gen3/ja.toml")),
         ],
     },
 ];

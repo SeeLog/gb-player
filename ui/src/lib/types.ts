@@ -19,6 +19,8 @@ export interface RomView {
   id: string;
   /** Whether it is a folder of audio files: its songs have no channels of their own. */
   folder: boolean;
+  /** Whether it is a GBA game: its songs play on their own tracks, from the line out only. */
+  gba: boolean;
   game: string;
   title: string;
   path: string;
@@ -119,9 +121,12 @@ export interface Library {
   profile: Profile;
   /** Whether the speaker plays the console's own noise too. */
   speakerNoise: boolean;
-  /** The volume of each channel, from 0 to 1. */
+  /** The volume of each Game Boy channel, from 0 to 1. */
   channelVolumes: [number, number, number, number];
   muted: [boolean, boolean, boolean, boolean];
+  /** The same for the tracks of the GBA song playing, which start afresh with each song. */
+  trackVolumes: number[];
+  trackMuted: boolean[];
   /** The id of the chosen theme. */
   theme: string;
   themes: Theme[];
@@ -158,11 +163,14 @@ export interface Tick {
   length: Length;
   /** The tempo the song plays at, in percent of its own; 100 for audio files. */
   tempo: number;
-  levels: [number, number, number, number];
+  /** The song's channels: the Game Boy's four, or a GBA song's tracks (`tracks`). */
+  channels: number;
+  tracks: boolean;
+  levels: number[];
   scope: number[];
-  /** What the four channels played in each frame since the last tick, oldest first: the MIDI
-   * note (for the noise, that of its clock), the volume (0 silent to 15) and whether it was keyed
-   * on. Empty for audio files. */
+  /** What the channels played in each frame since the last tick, oldest first: the MIDI note
+   * (for the Game Boy's noise, that of its clock), the volume (0 silent to 15) and whether it was
+   * keyed on. Empty for audio files. */
   notes: [number, number, boolean][][];
   /** How many frames the last of `notes` is ahead of the music. */
   notesAhead: number;

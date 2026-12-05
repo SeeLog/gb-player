@@ -2,9 +2,13 @@
 
 use std::collections::HashMap;
 
-use gb_core::{CallError, Machine};
+use std::sync::Arc;
 
-use crate::driver::{Driver, Song};
+use gb_core::Machine;
+
+use crate::console::{CallError, Console};
+
+use crate::driver::{Driver, Engine, Song};
 use crate::length::{SongLength, FRAME_RATE};
 use crate::probe::{ChannelKey, ChannelProbe, CHANNELS};
 
@@ -22,25 +26,30 @@ pub const ANALYSIS_FRAMES: u32 = (FRAME_RATE * 600.0) as u32;
 ///
 /// Otherwise the whole RAM is compared between frames. Only the sound engine runs, so it is
 /// the engine's state: once a snapshot repeats, everything after it repeats exactly.
+///
+/// MP2K is always followed through its score ([`crate::mp2k::Mp2k::analyze`]): its RAM
+/// holds the mixed sound and its echo, which never repeat.
 pub fn analyze(
-    rom: &[u8],
+    rom: &Arc<[u8]>,
     driver: &Driver,
     song: &Song,
     max_frames: u32,
 ) -> Result<SongLength, CallError> {
-    let Ok(mut m) = Machine::new(rom.to_vec(), 48_000) else {
+    let Ok(mut console) = driver.console(rom, 48_000) else {
         return Ok(SongLength::Unknown);
     };
     if let Some(length) = song.length {
         return Ok(length);
     }
-    m.mem.apu.set_output_enabled(false);
-    driver.play(&mut m, song)?;
-    match driver.probe {
-        Some(probe) if probe.validate(&mut m, song) => {
-            analyze_score(&mut m, driver, probe, max_frames)
-        }
-        _ => analyze_ram(&mut m, driver, max_frames),
+    console.set_output_enabled(false);
+    driver.play(&mut console, song)?;
+    match (&driver.engine, &mut console) {
+        (Engine::Mp2k(e), Console::Gba(g)) => Ok(e.analyze(g, song.id, max_frames)?),
+        (_, Console::Gb(m)) => match driver.probe {
+            Some(probe) if probe.validate(m, song) => analyze_score(m, driver, probe, max_frames),
+            _ => analyze_ram(m, driver, max_frames),
+        },
+        _ => Err(CallError::WrongConsole),
     }
 }
 
@@ -78,7 +87,7 @@ fn analyze_score(
         if !state.iter().any(|s| matches!(s, ChannelLoop::Searching)) {
             break;
         }
-        driver.run_frame(m, &mut phase)?;
+        driver.playback.run_frame(m, &mut phase)?;
         let keys = probe.read(m);
         let timers = probe.note_timers(m);
         for c in 0..CHANNELS {
@@ -141,7 +150,7 @@ fn analyze_ram(m: &mut Machine, driver: &Driver, max_frames: u32) -> Result<Song
     let mut last = None;
     for frame in 0..max_frames {
         if updates == 0 {
-            updates = driver.run_frame(m, &mut phase)?;
+            updates = driver.playback.run_frame(m, &mut phase)?;
             continue;
         }
         let hash = m.state_hash();
@@ -158,7 +167,7 @@ fn analyze_ram(m: &mut Machine, driver: &Driver, max_frames: u32) -> Result<Song
         }
         seen.insert(hash, frame);
         last = Some(frame);
-        updates = driver.run_frame(m, &mut phase)?;
+        updates = driver.playback.run_frame(m, &mut phase)?;
     }
     Ok(SongLength::Unknown)
 }

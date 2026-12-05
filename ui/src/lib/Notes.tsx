@@ -6,7 +6,8 @@
 // Everything is in full ink, which keeps the screen's own contrast, so the channels differ in
 // shape: pulse 1 solid, pulse 2 outlined and the wave channel dotted, each bar as tall as its
 // key's row and starting afresh where the channel is keyed on again. The noise has no pitch: it is
-// a strip of hits along the bottom, solid for a low clock and dotted for a high one. Muted
+// a strip of hits along the bottom, solid for a low clock and dotted for a high one. A GBA song's
+// tracks all have a pitch, and take the three shapes in turn, the first track on top. Muted
 // channels are left out (their notes are still gathered, for when they are heard again). The rows, names and the noise strip grow with the canvas, for the big
 // view. The notes are gathered from every tick into one history, whatever shows them, so a
 // piano roll that comes up (a switch from the waveform, the big view) has the notes to come at
@@ -19,6 +20,8 @@ import { tickStore } from "./tick";
 
 /** Frames kept, enough for a canvas as wide as a big screen. */
 const HISTORY = 1536;
+/** The most channels: a GBA song's tracks. */
+const MAX_CHANNELS = 16;
 /** Frames of music a second (FRAME_RATE in gb-music). */
 const FRAME_RATE = 4194304 / 70224;
 /** The most frames ahead of the latest tick that the time between ticks moves the notes on. */
@@ -49,9 +52,13 @@ const PRESSED = 0.45;
 /** The notes of the current song, gathered from every tick: a ring of frames holding, per
  * channel, its note, its volume (0 silent) and whether it is keyed on. */
 const ring = {
-  note: new Uint8Array(HISTORY * 4),
-  volume: new Uint8Array(HISTORY * 4),
-  keyed: new Uint8Array(HISTORY * 4),
+  note: new Uint8Array(HISTORY * MAX_CHANNELS),
+  volume: new Uint8Array(HISTORY * MAX_CHANNELS),
+  keyed: new Uint8Array(HISTORY * MAX_CHANNELS),
+  /** How many channels the song has, and whether they are a GBA song's tracks (all with a
+   * pitch, no noise). */
+  channels: 4,
+  tracks: false,
   /** The frames gathered since the song started, the last `count` of them kept: frame `j` is in
    * slot `j % HISTORY`. */
   total: 0,
@@ -80,14 +87,19 @@ tickStore.subscribe(() => {
     ring.high = 0;
   }
   song = id;
+  if (tick) {
+    ring.channels = Math.min(tick.channels, MAX_CHANNELS);
+    ring.tracks = tick.tracks;
+  }
+  const pitched = ring.tracks ? ring.channels : 3;
   for (const f of tick?.notes ?? []) {
-    const at = (ring.total % HISTORY) * 4;
-    for (let ch = 0; ch < 4; ch++) {
-      const [k, v, on] = f[ch];
+    const at = (ring.total % HISTORY) * MAX_CHANNELS;
+    for (let ch = 0; ch < MAX_CHANNELS; ch++) {
+      const [k, v, on] = f[ch] ?? [0, 0, false];
       ring.note[at + ch] = k;
       ring.volume[at + ch] = v;
       ring.keyed[at + ch] = on ? 1 : 0;
-      if (ch < 3 && v > 0 && k >= LOWEST && k <= HIGHEST) {
+      if (ch < pitched && v > 0 && k >= LOWEST && k <= HIGHEST) {
         ring.low = Math.min(ring.low, k);
         ring.high = Math.max(ring.high, k);
       }
@@ -171,11 +183,15 @@ export default function Notes({
       const now = Math.floor(pos);
       const from = Math.max(total - count, keyboard ? now : now - Math.ceil(w / fw) - 1);
       const to = keyboard ? Math.min(total - 1, now + Math.ceil((w - x0) / fw) + 1) : now;
-      const at = (j: number) => (j % HISTORY) * 4;
+      const at = (j: number) => (j % HISTORY) * MAX_CHANNELS;
+      const { tracks, channels } = ring;
+      // The channels with a pitch: a GBA song's every track, the Game Boy's first three.
+      const pitched = tracks ? channels : 3;
 
       const top = 2;
-      const noiseH = Math.max(NOISE_H, Math.round(h * NOISE_SHARE));
-      const pitchH = h - noiseH - 4 - top;
+      // A GBA song has no noise strip.
+      const noiseH = tracks ? 0 : Math.max(NOISE_H, Math.round(h * NOISE_SHARE));
+      const pitchH = h - noiseH - (tracks ? 0 : 4) - top;
 
       // Whole octaves round the notes played so far (or C3–C6 before any), and more octaves,
       // below and above in turn, where the canvas is too tall for them.
@@ -217,7 +233,7 @@ export default function Notes({
       if (keyboard) {
         // The keys sounding now, from the channels that are heard.
         const pressed = new Set<number>();
-        for (let ch = 0; ch < 3 && now >= total - count && now < total; ch++) {
+        for (let ch = 0; ch < pitched && now >= total - count && now < total; ch++) {
           const k = at(now) + ch;
           if (volume[k] > 0 && !mutedRef.current[ch]) pressed.add(note[k]);
         }
@@ -243,10 +259,12 @@ export default function Notes({
         g.stroke();
         if (labels && ly > 10) g.fillText(`C${k / 12 - 1}`, x0 + 2, ly - 1);
       }
-      g.beginPath();
-      g.moveTo(x0, h - noiseH - 1.5);
-      g.lineTo(w, h - noiseH - 1.5);
-      g.stroke();
+      if (!tracks) {
+        g.beginPath();
+        g.moveTo(x0, h - noiseH - 1.5);
+        g.lineTo(w, h - noiseH - 1.5);
+        g.stroke();
+      }
 
       // Frames start on whole device pixels, so that a held note has no seams.
       const left = (j: number) => Math.round(x(j) * dpr) / dpr;
@@ -259,10 +277,13 @@ export default function Notes({
         const p = at(j - 1) + ch;
         return !keyed[k] && volume[p] > 0 && volume[k] > 0 && note[p] === note[k];
       };
-      // Wave first, as it is mostly under the others, and pulse 1 on top.
-      for (const ch of [2, 1, 0]) {
+      // Wave first, as it is mostly under the others, and pulse 1 on top; a GBA song's last
+      // track first and its first on top. Solid, outlined and dotted in turn.
+      const order = Array.from({ length: pitched }, (_, i) => pitched - 1 - i);
+      for (const ch of order) {
         if (mutedRef.current[ch]) continue;
-        g.fillStyle = ch === 2 ? dots : ink;
+        const shape = ch % 3;
+        g.fillStyle = shape === 2 ? dots : ink;
         for (let j = from; j <= to; j++) {
           const k = at(j) + ch;
           const v = volume[k];
@@ -274,7 +295,7 @@ export default function Notes({
           const gap = j > from && !held(j, ch) && volume[at(j - 1) + ch] > 0 ? 1 : 0;
           const bx = left(j) + gap;
           const bw = left(j + 1) - bx;
-          if (ch !== 1 || bh < 3) {
+          if (shape !== 1 || bh < 3) {
             g.fillRect(bx, by, bw, bh);
             continue;
           }
@@ -287,7 +308,7 @@ export default function Notes({
       }
       // The noise: as loud as its volume, with a full-height tick at each key-on.
       const base = h - 1;
-      for (let j = from; j <= to && !mutedRef.current[3]; j++) {
+      for (let j = from; j <= to && !tracks && !mutedRef.current[3]; j++) {
         const k = at(j) + 3;
         const v = volume[k];
         if (v === 0) continue;

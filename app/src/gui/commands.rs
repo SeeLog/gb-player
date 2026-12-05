@@ -39,7 +39,7 @@ pub fn close_rom(handle: AppHandle, app: State<'_, App>, id: String) {
     emit_library(&handle, &s);
 }
 
-const ROM_EXTENSIONS: &[&str] = &["gb", "gbc", "gbs"];
+const ROM_EXTENSIONS: &[&str] = &["gb", "gbc", "gba", "gbs"];
 
 /// The file dialog, for ROMs, GBS files and audio files: all of them first, then each kind.
 fn file_dialog(handle: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
@@ -56,8 +56,8 @@ fn file_dialog(handle: &AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tau
     handle
         .dialog()
         .file()
-        .add_filter("Game Boy ROM / GBS / Audio", &all)
-        .add_filter("Game Boy ROM / GBS", &refs(&roms))
+        .add_filter("Game Boy / GBA ROM / GBS / Audio", &all)
+        .add_filter("Game Boy / GBA ROM / GBS", &refs(&roms))
         .add_filter("Audio", &refs(&audio))
 }
 
@@ -393,7 +393,7 @@ pub fn set_profile(handle: AppHandle, app: State<'_, App>, profile: Profile, noi
 
 #[tauri::command]
 pub fn set_channel_volume(app: State<'_, App>, channel: usize, volume: f32) {
-    if channel >= 4 {
+    if channel >= gb_music::MAX_CHANNELS {
         return;
     }
     app.lock().set_channel_volume(channel, volume);
@@ -401,7 +401,7 @@ pub fn set_channel_volume(app: State<'_, App>, channel: usize, volume: f32) {
 
 #[tauri::command]
 pub fn set_muted(handle: AppHandle, app: State<'_, App>, channel: usize, muted: bool) {
-    if channel >= 4 {
+    if channel >= gb_music::MAX_CHANNELS {
         return;
     }
     let mut s = app.lock();

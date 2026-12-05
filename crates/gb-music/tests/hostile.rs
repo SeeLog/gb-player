@@ -148,7 +148,7 @@ fn exercise(rom: Vec<u8>, driver: Driver) {
         player.play(index);
         player.loop_count = Some(1);
         player.render(&mut buf);
-        let _ = analyze(&rom, &driver, &driver.songs[index], 8);
+        let _ = analyze(&rom.clone().into(), &driver, &driver.songs[index], 8);
     }
 }
 

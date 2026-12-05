@@ -8,7 +8,7 @@ English | [日本語](README.ja.md)
 [![Frontend](https://github.com/SeeLog/gb-player/actions/workflows/frontend.yml/badge.svg)](https://github.com/SeeLog/gb-player/actions/workflows/frontend.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-GB Player plays the music in Game Boy and Game Boy Color ROMs by running each game's own sound engine on a small emulator. Open a ROM, pick a song, and let it loop forever or fade out after a set number of loops.
+GB Player plays the music in Game Boy, Game Boy Color and Game Boy Advance ROMs by running each game's own sound engine on a small emulator. Open a ROM, pick a song, and let it loop forever or fade out after a set number of loops.
 
 | Prism theme, piano roll | Nebula theme, waveform |
 | --- | --- |
@@ -39,8 +39,11 @@ You can listen to that output directly, or through effects that recreate a real 
 | --- | --- |
 | Generation 1 | Pokémon Red, Blue, Yellow; Japanese Red, Green, Blue, Pikachu |
 | Generation 2 | Pokémon Gold, Silver, Crystal |
+| MusicPlayer2000 (GBA) | Pokémon Ruby, Sapphire, Emerald, FireRed, LeafGreen |
 
 These are the only games that work out of the box. GB Player finds their engine by its machine code, so other languages and revisions should work too. Any other game needs the addresses of its sound driver routines in a `songs.toml` ([format](songdb/README.md)), and you have to find those yourself. GBS files need none of this, but their songs have no names.
+
+A GBA game runs on its own emulated hardware, not the Game Boy's: an ARM7TDMI, the GBA's PSG and Direct Sound, mixed with the SOUNDBIAS level and resolution as the PWM output plays it. Its channels are the song's tracks, which can be muted and shown in the piano roll one by one; there are no stems, and it plays from the line out, as the GBC speaker and headphone effects are a Game Boy Color's.
 
 ROMs and GBS files are not included. You need to provide your own.
 
