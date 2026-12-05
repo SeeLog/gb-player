@@ -393,7 +393,7 @@ pub fn set_profile(handle: AppHandle, app: State<'_, App>, profile: Profile, noi
 
 #[tauri::command]
 pub fn set_channel_volume(app: State<'_, App>, channel: usize, volume: f32) {
-    if channel >= 4 {
+    if channel >= gb_music::MAX_CHANNELS {
         return;
     }
     app.lock().set_channel_volume(channel, volume);
@@ -401,7 +401,7 @@ pub fn set_channel_volume(app: State<'_, App>, channel: usize, volume: f32) {
 
 #[tauri::command]
 pub fn set_muted(handle: AppHandle, app: State<'_, App>, channel: usize, muted: bool) {
-    if channel >= 4 {
+    if channel >= gb_music::MAX_CHANNELS {
         return;
     }
     let mut s = app.lock();
