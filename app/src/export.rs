@@ -184,7 +184,7 @@ pub fn render(
     let mut players = Vec::new();
     for &(part, _) in files {
         let mut p = player().map_err(Error::Failed)?;
-        if part != Part::Mix && !p.has_channels() {
+        if part != Part::Mix && !p.has_stems() {
             return Err(Error::Failed("only Game Boy games have channels".into()));
         }
         // The channels without the console's noise, which has a file of its own.

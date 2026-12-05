@@ -1272,9 +1272,6 @@ dependencies = [
 [[package]]
 name = "gba-core"
 version = "0.2.1"
-dependencies = [
- "gb-core",
-]
 
 [[package]]
 name = "gdk"

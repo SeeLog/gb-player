@@ -7,8 +7,8 @@ use std::sync::PoisonError;
 
 use gb_music::songdb::{Names, LANGUAGES};
 use gb_music::{
-    frames_to_secs, is_audio, midi_note, read_rom, track, ChannelState, Driver, PlayState, Player,
-    Profile, Song, SongLength, FRAME_RATE, TEMPO_RANGE,
+    frames_to_secs, is_audio, read_rom, track, Channels, Driver, PlayState, Player, Profile, Song,
+    SongLength, Voice, FRAME_RATE, MAX_CHANNELS, TEMPO_RANGE,
 };
 
 use super::export::{Item, Target};
@@ -53,11 +53,16 @@ pub struct Session {
     /// The id of the ROM whose songs the UI shows (or showed before a playlist).
     shown: Option<String>,
     muted: [bool; 4],
-    levels: [f32; 4],
+    /// The tracks of the GBA song playing, muted or at a volume; they start afresh with each
+    /// song (`track_song`: the ROM and song they are for).
+    track_muted: [bool; MAX_CHANNELS],
+    track_volumes: [f32; MAX_CHANNELS],
+    track_song: Option<(String, usize)>,
+    levels: Vec<f32>,
     /// The refresh rate of the monitor the main window is on, as it measured it.
     display_rate: u32,
     /// The channels' key-on counts in the last frame sent, to tell which frames key on.
-    triggers: [u8; 4],
+    triggers: Vec<u8>,
     themes: Vec<Theme>,
     /// Problems found in the custom theme files.
     theme_warnings: Vec<String>,
@@ -103,6 +108,10 @@ enum Kind {
 }
 
 impl Rom {
+    fn is_gba(&self) -> bool {
+        matches!(&self.kind, Kind::Game { driver, .. } if driver.is_gba())
+    }
+
     fn has_song(&self, index: usize) -> bool {
         self.songs.iter().any(|s| s.index == index)
     }
@@ -210,9 +219,12 @@ impl Session {
             loaded: None,
             shown: None,
             muted: [false; 4],
-            levels: [0.0; 4],
+            track_muted: [false; MAX_CHANNELS],
+            track_volumes: [1.0; MAX_CHANNELS],
+            track_song: None,
+            levels: Vec::new(),
             display_rate: 60,
-            triggers: [0; 4],
+            triggers: Vec::new(),
             themes: Vec::new(),
             theme_warnings: Vec::new(),
             playlists: Vec::new(),
@@ -242,6 +254,11 @@ impl Session {
 
     fn loaded_rom(&self) -> Option<&Rom> {
         self.rom(self.loaded.as_deref()?)
+    }
+
+    /// Whether the game in the output is a GBA's, whose channels are its songs' tracks.
+    fn loaded_gba(&self) -> bool {
+        self.loaded_rom().is_some_and(Rom::is_gba)
     }
 
     /// The ROM the UI shows, or else the first one.
@@ -434,9 +451,11 @@ impl Session {
         next.fade_secs = self.settings.fade_secs;
         next.set_tempo(self.settings.tempo);
         next.set_profile(self.settings.profile, self.settings.speaker_noise);
-        for (ch, &m) in self.muted.iter().enumerate() {
-            next.set_muted(ch, m);
-            next.set_channel_volume(ch, self.settings.channel_volumes[ch]);
+        if next.has_stems() {
+            for (ch, &m) in self.muted.iter().enumerate() {
+                next.set_muted(ch, m);
+                next.set_channel_volume(ch, self.settings.channel_volumes[ch]);
+            }
         }
         let old = self
             .player
@@ -861,14 +880,28 @@ impl Session {
         self.settings.save();
     }
 
+    /// Set a channel's volume: one of the Game Boy's (kept in the settings), or a track of
+    /// the GBA song playing.
     pub fn set_channel_volume(&mut self, channel: usize, volume: f32) {
         let volume = volume.clamp(0.0, 1.0);
-        self.settings.channel_volumes[channel] = volume;
+        let slot = if self.loaded_gba() {
+            self.track_volumes.get_mut(channel)
+        } else {
+            self.settings.channel_volumes.get_mut(channel)
+        };
+        let Some(slot) = slot else { return };
+        *slot = volume;
         self.with_player(|p| p.set_channel_volume(channel, volume));
     }
 
     pub fn set_muted(&mut self, channel: usize, muted: bool) {
-        self.muted[channel] = muted;
+        let slot = if self.loaded_gba() {
+            self.track_muted.get_mut(channel)
+        } else {
+            self.muted.get_mut(channel)
+        };
+        let Some(slot) = slot else { return };
+        *slot = muted;
         self.with_player(|p| p.set_muted(channel, muted));
     }
 
@@ -929,6 +962,7 @@ impl Session {
                 .map(|rom| RomView {
                     id: rom.id.clone(),
                     folder: matches!(rom.kind, Kind::Folder { .. }),
+                    gba: rom.is_gba(),
                     game: rom.names.game.clone(),
                     title: rom.title.clone(),
                     path: rom.path.display().to_string(),
@@ -966,6 +1000,8 @@ impl Session {
             speaker_noise: self.settings.speaker_noise,
             channel_volumes: self.settings.channel_volumes,
             muted: self.muted,
+            track_volumes: self.track_volumes.to_vec(),
+            track_muted: self.track_muted.to_vec(),
             theme: if self.themes.iter().any(|t| t.id == self.settings.theme) {
                 self.settings.theme.clone()
             } else {
@@ -1479,6 +1515,7 @@ impl Session {
                 p.tempo(),
                 p.take_notes(),
                 p.notes_lead(),
+                p.channels(),
             )
         });
         let scope = {
@@ -1486,7 +1523,8 @@ impl Session {
             let skip = samples.len().saturating_sub(SCOPE_POINTS);
             samples.iter().skip(skip).copied().collect()
         };
-        let Some((current, state, paused, pos, length, levels, tempo, notes, lead)) = info else {
+        let Some((current, state, paused, pos, length, levels, tempo, notes, lead, kind)) = info
+        else {
             let view = TickView {
                 rom: None,
                 current: None,
@@ -1496,15 +1534,27 @@ impl Session {
                 position: 0.0,
                 length: LengthView::Unknown,
                 tempo: 100,
-                levels: [0.0; 4],
+                channels: 0,
+                tracks: false,
+                levels: Vec::new(),
                 scope,
                 notes: Vec::new(),
                 notes_ahead: 0,
             };
             return (view, changed);
         };
+        let channels = kind.map_or(0, |c| c.count());
+        // A GBA song's tracks start afresh, heard at full volume.
+        let song = self.loaded.clone().zip(current);
+        if self.loaded_gba() && song != self.track_song {
+            self.track_muted = [false; MAX_CHANNELS];
+            self.track_volumes = [1.0; MAX_CHANNELS];
+            changed = true;
+        }
+        self.track_song = song;
         // The meters fall back as fast whatever the rate: by 0.85 over each 30th of a second.
         let fall = 0.85f32.powf(30.0 / self.fps() as f32);
+        self.levels.resize(channels, 0.0);
         for (a, b) in self.levels.iter_mut().zip(levels) {
             *a = (*a * fall).max(b);
         }
@@ -1534,7 +1584,9 @@ impl Session {
             position: frames_to_secs(pos),
             length: length.into(),
             tempo,
-            levels: self.levels,
+            channels,
+            tracks: matches!(kind, Some(Channels::Tracks(_))),
+            levels: self.levels.clone(),
             scope,
             notes: notes.iter().map(|f| self.note_frame(f)).collect(),
             notes_ahead: lead,
@@ -1543,14 +1595,17 @@ impl Session {
     }
 
     /// The notes of a frame for the UI, telling which channels were keyed on since the last.
-    fn note_frame(&mut self, states: &[ChannelState; 4]) -> [NoteView; 4] {
-        std::array::from_fn(|ch| {
-            let s = states[ch];
-            let keyed = s.triggers != self.triggers[ch];
-            self.triggers[ch] = s.triggers;
-            let note = midi_note(s.hz(ch)).clamp(0, 255) as u8;
-            (note, if s.sounding { s.volume } else { 0 }, keyed)
-        })
+    fn note_frame(&mut self, voices: &[Voice]) -> Vec<NoteView> {
+        self.triggers.resize(voices.len(), 0);
+        voices
+            .iter()
+            .zip(self.triggers.iter_mut())
+            .map(|(v, last)| {
+                let keyed = v.triggers != *last;
+                *last = v.triggers;
+                (v.note, v.volume, keyed)
+            })
+            .collect()
     }
 }
 

@@ -48,6 +48,9 @@ pub struct RomView {
     pub id: String,
     /// Whether it is a folder of audio files: its songs have no channels of their own.
     pub folder: bool,
+    /// Whether it is a GBA game: its songs play on their own tracks, not the Game Boy's four
+    /// channels, and from the line out only.
+    pub gba: bool,
     pub game: String,
     pub title: String,
     pub path: String,
@@ -129,9 +132,12 @@ pub struct LibraryView {
     pub tempo: u32,
     pub profile: Profile,
     pub speaker_noise: bool,
-    /// The volume of each channel, from 0 to 1.
+    /// The volume of each Game Boy channel, from 0 to 1.
     pub channel_volumes: [f32; 4],
     pub muted: [bool; 4],
+    /// The same for the tracks of the GBA song playing, which start afresh with each song.
+    pub track_volumes: Vec<f32>,
+    pub track_muted: Vec<bool>,
     pub theme: String,
     pub themes: Vec<Theme>,
     pub playlists: Vec<PlaylistView>,
@@ -166,12 +172,15 @@ pub struct TickView {
     pub length: LengthView,
     /// The tempo the song plays at, in percent of its own; 100 for audio files.
     pub tempo: u32,
-    pub levels: [f32; 4],
+    /// The song's channels: the Game Boy's four, or a GBA song's tracks (`tracks`).
+    pub channels: usize,
+    pub tracks: bool,
+    pub levels: Vec<f32>,
     /// The latest output samples, oldest first.
     pub scope: Vec<f32>,
-    /// What the four channels played in each frame since the last tick, oldest first; empty
-    /// for audio files. They come ahead of the music, by `notes_ahead` frames for the last.
-    pub notes: Vec<[NoteView; 4]>,
+    /// What the channels played in each frame since the last tick, oldest first; empty for
+    /// audio files. They come ahead of the music, by `notes_ahead` frames for the last.
+    pub notes: Vec<Vec<NoteView>>,
     pub notes_ahead: u32,
 }
 

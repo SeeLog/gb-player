@@ -7,4 +7,3 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-gb-core = { path = "../gb-core" }

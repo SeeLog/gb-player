@@ -4,9 +4,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gb_core::{CartridgeError, ChannelState, CYCLES_PER_FRAME};
+use gb_core::{CartridgeError, CYCLES_PER_FRAME};
 
-use crate::console::{CallError, Console};
+use crate::console::{CallError, Channels, Console, Voice};
 
 use crate::driver::{Driver, Song};
 use crate::effects::{Chain, Profile};
@@ -121,7 +121,7 @@ impl Seek {
                 snapshots,
                 error,
             } => {
-                machine.apu_mut().set_output_enabled(false);
+                machine.set_output_enabled(false);
                 while *at < *target {
                     if let Err(e) = driver.run_frame(machine, phase) {
                         *error = Some(e);
@@ -258,9 +258,9 @@ pub struct Player {
     paused: bool,
     buf: Vec<f32>,
     buf_pos: usize,
-    levels: [f32; 4],
+    levels: Vec<f32>,
     /// What the channels played at the end of each frame since the last [`Player::take_notes`].
-    notes: Vec<[ChannelState; 4]>,
+    notes: Vec<Vec<Voice>>,
     /// Whether the notes come from a copy of the machine run ahead of the music (see
     /// [`NOTES_AHEAD`]); off where nothing shows them, as in an export.
     pub notes_ahead: bool,
@@ -334,7 +334,7 @@ impl Player {
     }
 
     fn with_source(source: Source, sample_rate: u32) -> Player {
-        Player {
+        let mut player = Player {
             source,
             sample_rate,
             state: PlayState::Stopped,
@@ -354,10 +354,12 @@ impl Player {
             paused: false,
             buf: Vec::new(),
             buf_pos: 0,
-            levels: [0.0; 4],
+            levels: Vec::new(),
             notes: Vec::new(),
             notes_ahead: true,
-        }
+        };
+        player.effects = player.chain();
+        player
     }
 
     fn game(&self) -> Option<&Game> {
@@ -444,16 +446,20 @@ impl Player {
         }
     }
 
-    /// Whether a channel can be heard alone ([`Player::set_muted`]): the Game Boy's four. A
-    /// GBA game mixes most of its music into Direct Sound, which belongs to none of them.
-    pub fn has_channels(&self) -> bool {
-        self.has_tempo()
+    /// Whether a file per channel can be written: for Game Boy games, whose four channels
+    /// are the same in every song.
+    pub fn has_stems(&self) -> bool {
+        self.game().is_some_and(|g| !g.driver.is_gba())
     }
 
-    /// Whether the tempo can change: for Game Boy games. A GBA engine fills the buffer that
-    /// the sound DMA plays once per frame, so it cannot run more or less often.
+    /// Whether the tempo can change: for games, not audio files.
     pub fn has_tempo(&self) -> bool {
-        self.game().is_some_and(|g| !g.driver.is_gba())
+        self.game().is_some()
+    }
+
+    /// Whether the GBC's speaker, headphones and noise apply: not to a GBA.
+    fn gbc_effects(&self) -> bool {
+        !self.game().is_some_and(|g| g.driver.is_gba())
     }
 
     pub fn length(&self) -> SongLength {
@@ -473,37 +479,43 @@ impl Player {
         }
     }
 
-    /// Mute one of the APU's channels; audio files have none.
+    /// The channels the current song plays on: the Game Boy's four, or a GBA song's
+    /// tracks; `None` for audio files.
+    pub fn channels(&self) -> Option<Channels> {
+        self.game().map(|g| g.machine.channels())
+    }
+
+    /// Mute one of the channels; audio files have none.
     pub fn set_muted(&mut self, channel: usize, muted: bool) {
         if let Some(g) = self.game_mut() {
-            g.machine.apu_mut().mute[channel] = muted;
+            g.machine.set_muted(channel, muted);
         }
     }
 
     pub fn muted(&self, channel: usize) -> bool {
-        self.game().is_some_and(|g| g.machine.apu().mute[channel])
+        self.game().is_some_and(|g| g.machine.muted(channel))
     }
 
     /// Set the volume of a channel, from 0 to 1, on top of the game's.
     pub fn set_channel_volume(&mut self, channel: usize, volume: f32) {
         if let Some(g) = self.game_mut() {
-            g.machine.apu_mut().gain[channel] = volume.clamp(0.0, 1.0);
+            g.machine.set_gain(channel, volume);
         }
     }
 
     pub fn channel_volume(&self, channel: usize) -> f32 {
-        self.game().map_or(1.0, |g| g.machine.apu().gain[channel])
+        self.game().map_or(1.0, |g| g.machine.gain(channel))
     }
 
     /// Peak level of each channel since the last call, for meters.
-    pub fn take_levels(&mut self) -> [f32; 4] {
+    pub fn take_levels(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.levels)
     }
 
-    /// What the APU's channels played at the end of each frame since the last call, oldest
-    /// first, for showing the notes; empty for audio files. The last of them is
+    /// What the channels played at the end of each frame since the last call, oldest first,
+    /// for showing the notes; empty for audio files. The last of them is
     /// [`Player::notes_lead`] frames ahead of the music.
-    pub fn take_notes(&mut self) -> Vec<[ChannelState; 4]> {
+    pub fn take_notes(&mut self) -> Vec<Vec<Voice>> {
         std::mem::take(&mut self.notes)
     }
 
@@ -523,7 +535,16 @@ impl Player {
         }
         self.profile = profile;
         self.noise = noise;
-        self.effects = Chain::new(profile, self.sample_rate, noise);
+        self.effects = self.chain();
+    }
+
+    /// The effects for the chosen profile; a GBA plays from the line out, as it is.
+    fn chain(&self) -> Chain {
+        if self.gbc_effects() {
+            Chain::new(self.profile, self.sample_rate, self.noise)
+        } else {
+            Chain::new(Profile::Line, self.sample_rate, false)
+        }
     }
 
     pub fn profile(&self) -> (Profile, bool) {
@@ -534,6 +555,7 @@ impl Player {
         if index >= self.songs().len() {
             return;
         }
+        let same = self.current == Some(index);
         self.current = Some(index);
         self.plays += 1;
         self.repeats = 0;
@@ -547,7 +569,7 @@ impl Player {
         let sample_rate = self.sample_rate;
         let started = match &mut self.source {
             Source::Game(g) => {
-                let started = g.start(index, sample_rate).map_err(Failure::Call);
+                let started = g.start(index, sample_rate, same).map_err(Failure::Call);
                 if self.notes_ahead {
                     g.run_ahead_from_here(0);
                 }
@@ -627,12 +649,13 @@ impl Player {
                     self.state = PlayState::Failed(Failure::Call(e));
                     return;
                 }
-                let lv = g.machine.apu_mut().take_levels();
+                let lv = g.machine.take_levels();
+                self.levels.resize(lv.len(), 0.0);
                 for (a, b) in self.levels.iter_mut().zip(lv) {
                     *a = a.max(b);
                 }
-                g.run_notes(self.tempo, self.notes_ahead, &mut self.notes);
-                g.machine.apu_mut().take_samples()
+                g.run_notes(tempo, self.notes_ahead, &mut self.notes);
+                g.machine.take_samples()
             }
             Source::Files(f) => {
                 let Some(decoder) = &mut f.decoder else {
@@ -698,14 +721,13 @@ impl Player {
         match g.snapshots.iter().find(|s| s.frame == 0) {
             Some(s) => {
                 let mut machine = s.machine.clone();
-                machine.apu_mut().mute = g.machine.apu_mut().mute;
-                machine.apu_mut().gain = g.machine.apu_mut().gain;
+                machine.copy_controls(&g.machine);
                 g.machine = machine;
                 g.phase = s.phase;
                 g.exact = true;
             }
             None => {
-                if let Err(e) = g.start(index, sample_rate) {
+                if let Err(e) = g.start(index, sample_rate, true) {
                     self.state = PlayState::Failed(Failure::Call(e));
                     return;
                 }
@@ -858,11 +880,10 @@ impl Player {
                 match error {
                     Some(e) => Some(Failure::Call(e)),
                     None => {
-                        m.apu_mut().set_output_enabled(true);
-                        m.apu_mut().mute = g.machine.apu_mut().mute;
-                        m.apu_mut().gain = g.machine.apu_mut().gain;
-                        m.apu_mut().take_samples();
-                        m.apu_mut().take_levels();
+                        m.set_output_enabled(true);
+                        m.copy_controls(&g.machine);
+                        m.take_samples();
+                        m.take_levels();
                         g.machine = *m;
                         g.phase = phase;
                         g.exact = true;
@@ -917,22 +938,25 @@ impl Player {
 
 impl Game {
     /// Start song `index` on a fresh machine, which gives every song the same clean starting
-    /// state.
-    fn start(&mut self, index: usize, sample_rate: u32) -> Result<(), CallError> {
+    /// state. The user's mutes and volumes carry over, but a GBA song's tracks only to the
+    /// same song (`same`): another song's tracks are other parts.
+    fn start(&mut self, index: usize, sample_rate: u32, same: bool) -> Result<(), CallError> {
         let song = self.driver.songs[index].clone();
-        let (mute, gain) = (self.machine.apu().mute, self.machine.apu().gain);
-        self.machine = self
-            .driver
-            .console(&self.rom, sample_rate)
-            .expect("ROM was already validated");
-        self.machine.apu_mut().mute = mute;
-        self.machine.apu_mut().gain = gain;
+        let old = std::mem::replace(
+            &mut self.machine,
+            self.driver
+                .console(&self.rom, sample_rate)
+                .expect("ROM was already validated"),
+        );
+        if same || !self.driver.is_gba() {
+            self.machine.copy_controls(&old);
+        }
         self.phase = 0;
         self.snapshots.clear();
         self.exact = true;
         let started = self.driver.play(&mut self.machine, &song);
         // Samples produced while starting the song are discarded.
-        self.machine.apu_mut().take_samples();
+        self.machine.take_samples();
         self.ahead = None;
         started
     }
@@ -940,7 +964,7 @@ impl Game {
     /// Start the copy for the notes afresh from the machine as it is, `sub` into its frame.
     fn run_ahead_from_here(&mut self, sub: u64) {
         let mut machine = self.machine.clone();
-        machine.apu_mut().set_output_enabled(false);
+        machine.set_output_enabled(false);
         self.ahead = Some(Box::new(Ahead {
             machine,
             phase: self.phase,
@@ -952,7 +976,7 @@ impl Game {
     /// Add the notes of the frame just played to `notes`: those of the copy run ahead, which
     /// runs on one frame, or a few more while it catches up; without it (or with `ahead` off),
     /// the machine's own.
-    fn run_notes(&mut self, tempo: u32, ahead: bool, notes: &mut Vec<[ChannelState; 4]>) {
+    fn run_notes(&mut self, tempo: u32, ahead: bool, notes: &mut Vec<Vec<Voice>>) {
         let mut push = |frame| {
             if notes.len() == MAX_NOTE_FRAMES {
                 notes.remove(0);
@@ -960,7 +984,7 @@ impl Game {
             notes.push(frame);
         };
         let Some(a) = self.ahead.as_mut().filter(|_| ahead) else {
-            push(self.machine.apu_mut().channel_states());
+            push(self.machine.voices());
             return;
         };
         let frames = 1 + NOTES_CATCH_UP.min(NOTES_AHEAD - a.lead);
@@ -974,10 +998,10 @@ impl Game {
                 .run_scaled(&mut a.machine, &mut a.phase, cycles as u32);
             if run.is_err() {
                 self.ahead = None;
-                push(self.machine.apu_mut().channel_states());
+                push(self.machine.voices());
                 return;
             }
-            push(a.machine.apu_mut().channel_states());
+            push(a.machine.voices());
         }
         a.lead += frames - 1;
     }

@@ -41,10 +41,10 @@ pub fn analyze(
     if let Some(length) = song.length {
         return Ok(length);
     }
-    console.apu_mut().set_output_enabled(false);
+    console.set_output_enabled(false);
     driver.play(&mut console, song)?;
     match (&driver.engine, &mut console) {
-        (Engine::Mp2k(e), Console::Gba(m)) => Ok(e.analyze(m, song.id, max_frames)?),
+        (Engine::Mp2k(e), Console::Gba(g)) => Ok(e.analyze(g, song.id, max_frames)?),
         (_, Console::Gb(m)) => match driver.probe {
             Some(probe) if probe.validate(m, song) => analyze_score(m, driver, probe, max_frames),
             _ => analyze_ram(m, driver, max_frames),

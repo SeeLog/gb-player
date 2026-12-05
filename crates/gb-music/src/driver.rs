@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use gb_core::{Header, Machine};
 
-use crate::console::{CallError, Console};
+use crate::console::{CallError, Console, Gba};
 
 use crate::length::SongLength;
-use crate::mp2k::Mp2k;
+use crate::mp2k::{Mp2k, TEMPO_OWN};
 use crate::pattern::{word, Pattern};
 use crate::playback::{Playback, Rate, Reg, Step, Target, Value};
 use crate::probe::{ChannelProbe, Field, SongCheck};
@@ -132,27 +132,38 @@ impl Driver {
         Some(driver)
     }
 
-    /// A GBA game's engine; its songs are the music in its song table, without names yet.
+    /// A GBA game's engine; its songs are the music in its song table, named by the song
+    /// database (built in or the user's) where a game there lists its header title. Many
+    /// games share MP2K, so nothing but the title picks the names.
     fn detect_gba(rom: &[u8]) -> Option<Driver> {
         let mp2k = Mp2k::find(rom)?;
-        let songs = mp2k
-            .music(rom)
-            .into_iter()
-            .enumerate()
-            .map(|(index, s)| Song {
-                index,
-                key: None,
-                id: s.id,
-                bank: 0,
-                length: None,
-            })
-            .collect();
+        let title = gba_core::title(rom).unwrap_or_default();
+        let music = mp2k.music(rom);
+        let (user, warnings) = songdb::user_series();
+        let mut all: Vec<(&str, &songdb::Series)> = songdb::builtin_series().collect();
+        all.extend(user.iter().map(|(name, series)| (name.as_str(), series)));
+        let found = all.into_iter().find_map(|(name, series)| {
+            let game = series
+                .games
+                .iter()
+                .find(|g| g.playback.is_none() && g.matches(&title, 0))?;
+            Some((name, game))
+        });
+        let game = found.map(|(_, g)| g);
+        let mut songs = Vec::new();
+        for s in &music {
+            let def = game.and_then(|g| g.song(s.id));
+            if def.is_some_and(|d| d.hidden) {
+                continue;
+            }
+            songs.push(Song::new(songs.len(), s.id, 0, def));
+        }
         Some(Driver {
             engine: Engine::Mp2k(mp2k),
             probe: None,
-            series: String::new(),
-            // Not in the song database yet: the header title stands for the game's name.
-            game_id: gba_core::title(rom).unwrap_or_default(),
+            series: found.map_or_else(String::new, |(name, _)| name.to_string()),
+            // A game the song database does not know goes by its header title.
+            game_id: game.map_or(title, |g| g.id.clone()),
             songs,
             playback: Playback {
                 rate: Rate::VBlank,
@@ -160,7 +171,7 @@ impl Driver {
                 start: Vec::new(),
                 update: Vec::new(),
             },
-            warnings: Vec::new(),
+            warnings,
         })
     }
 
@@ -176,7 +187,10 @@ impl Driver {
         sample_rate: u32,
     ) -> Result<Console, gb_core::CartridgeError> {
         Ok(if self.is_gba() {
-            Console::Gba(Box::new(gba_core::Machine::new(rom.clone(), sample_rate)))
+            Console::Gba(Box::new(Gba::new(gba_core::Machine::new(
+                rom.clone(),
+                sample_rate,
+            ))))
         } else {
             Console::Gb(Box::new(Machine::new(rom.to_vec(), sample_rate)?))
         })
@@ -223,8 +237,9 @@ impl Driver {
     }
 
     /// Play one video frame during which `music` T-cycles of the music's clock pass; see
-    /// [`Playback::run_scaled`]. MP2K always plays one frame of music: its updates fill
-    /// the buffer the sound DMA plays in step with the frames.
+    /// [`Playback::run_scaled`]. MP2K runs once a frame, as its updates fill the buffer the
+    /// sound DMA plays in step with the frames, and plays at another tempo by its own tempo
+    /// factor.
     pub fn run_scaled(
         &self,
         m: &mut Console,
@@ -232,8 +247,10 @@ impl Driver {
         music: u32,
     ) -> Result<u32, CallError> {
         match (&self.engine, m) {
-            (Engine::Mp2k(e), Console::Gba(m)) => {
-                e.run_frame(m)?;
+            (Engine::Mp2k(e), Console::Gba(g)) => {
+                let frame = gb_core::CYCLES_PER_FRAME as u64;
+                let tempo = (music as u64 * TEMPO_OWN as u64 + frame / 2) / frame;
+                e.run_frame(g, tempo.clamp(1, u16::MAX as u64) as u16)?;
                 Ok(1)
             }
             (Engine::Mp2k(_), _) | (_, Console::Gba(_)) => Err(CallError::WrongConsole),

@@ -7,7 +7,7 @@ import type { Library } from "./types";
 import Icon from "./Icon";
 import Marquee from "./Marquee";
 import Notes from "./Notes";
-import { Progress, Transport, lcdScreen, useSong } from "./NowPlaying";
+import { Progress, Transport, lcdScreen, useMuted, useSong } from "./NowPlaying";
 import Scope from "./Scope";
 import Tip from "./Tip";
 import { useTick } from "./tick";
@@ -22,6 +22,7 @@ export default function BigView({
   onClose: () => void;
 }) {
   const song = useSong(library);
+  const muted = useMuted(library);
   const romId = useTick((tick) => tick?.rom ?? null);
   const state = useTick((tick) => tick?.state ?? "none");
   const rom = library.roms.find((r) => r.id === romId);
@@ -66,7 +67,7 @@ export default function BigView({
         </div>
         {channels && (
           <div className="mt-1 min-h-0 flex-[4]">
-            <Notes muted={library.muted} keyboard={36} frameWidth={4} />
+            <Notes muted={muted} keyboard={36} frameWidth={4} />
           </div>
         )}
         <div className={channels ? "min-h-10 flex-1" : "mt-1 min-h-0 flex-1"}>

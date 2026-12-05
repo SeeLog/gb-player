@@ -19,10 +19,10 @@ pub mod songdb;
 pub mod track;
 
 pub use analysis::{analyze, ANALYSIS_FRAMES};
-pub use console::{CallError, Console};
+pub use console::{CallError, Channels, Console, Voice, MAX_CHANNELS};
 pub use driver::{Driver, Engine, Song};
 pub use effects::Profile;
-pub use gb_core::{midi_note, ChannelState};
+pub use gb_core::midi_note;
 pub use length::{frames_to_secs, SongLength, FRAME_RATE};
 pub use player::{Failure, LoadError, PlayState, Player, Seek, DEFAULT_FADE_SECS, TEMPO_RANGE};
 pub use track::{is_audio, Track};

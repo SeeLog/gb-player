@@ -1,7 +1,7 @@
 //! Play a song of a GBA game through [`Player`] into a WAV file.
 //!
 //! `cargo run --release -p gb-music --example mp2k_wav -- ROM` lists the songs and their
-//! loops; `... -- ROM SONG SECONDS OUT.wav` renders song number SONG.
+//! loops; `... -- ROM SONG SECONDS OUT.wav [TEMPO%]` renders song number SONG.
 
 use std::io::Write;
 use std::time::Instant;
@@ -46,6 +46,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .position(|s| s.id == id)
         .ok_or("no such song")?;
     let secs: f64 = args[2].parse()?;
+    if let Some(t) = args.get(4) {
+        player.set_tempo(t.parse()?);
+    }
     player.play(index);
     let mut samples = vec![0.0; (secs * RATE as f64) as usize * 2];
     let started = Instant::now();

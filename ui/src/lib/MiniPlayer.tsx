@@ -15,7 +15,7 @@ import { MOD, type Translate } from "./format";
 import type { Console, Library, Shuffle } from "./types";
 import Icon from "./Icon";
 import Marquee from "./Marquee";
-import { Progress, useSong } from "./NowPlaying";
+import { Progress, useMuted, useSong } from "./NowPlaying";
 import Notes from "./Notes";
 import Scope from "./Scope";
 import { contrast, paletteColors, splitColor } from "./theme";
@@ -245,6 +245,7 @@ function Screen({
   logo: string;
 }) {
   const song = useSong(library);
+  const muted = useMuted(library);
   const rom = useTick((tick) => tick?.rom ?? null);
   const state = useTick((tick) => tick?.state ?? "none");
   const game = library.roms.find((r) => r.id === rom)?.game;
@@ -334,7 +335,7 @@ function Screen({
               aria-label={channels ? t(notes ? "show_scope" : "show_notes") : undefined}
             >
               {notes ? (
-                <Notes muted={library.muted} frameWidth={1} labels={false} />
+                <Notes muted={muted} frameWidth={1} labels={false} />
               ) : (
                 <Scope volume={volume} />
               )}

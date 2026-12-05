@@ -43,7 +43,7 @@ You can listen to that output directly, or through effects that recreate a real 
 
 These are the only games that work out of the box. GB Player finds their engine by its machine code, so other languages and revisions should work too. Any other game needs the addresses of its sound driver routines in a `songs.toml` ([format](songdb/README.md)), and you have to find those yourself. GBS files need none of this, but their songs have no names.
 
-GBA support is new. Its songs have no names yet and play at their own tempo only. Most of the music is Direct Sound, which belongs to none of the four channels, so the channel controls, the piano roll and stems cover only the Game Boy channels.
+A GBA game runs on its own emulated hardware, not the Game Boy's: an ARM7TDMI, the GBA's PSG and Direct Sound, mixed with the SOUNDBIAS level and resolution as the PWM output plays it. Its channels are the song's tracks, which can be muted and shown in the piano roll one by one; there are no stems, and it plays from the line out, as the GBC speaker and headphone effects are a Game Boy Color's.
 
 ROMs and GBS files are not included. You need to provide your own.
 

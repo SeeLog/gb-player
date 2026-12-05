@@ -169,7 +169,7 @@ pub struct Memory {
     pub sound: Sound,
     /// Cycles since power-on.
     now: u64,
-    /// GB-clock cycles (a quarter of the CPU's) not yet given to the sound chip.
+    /// Cycles not yet given to the sound chip.
     pending: u32,
 }
 
@@ -343,9 +343,7 @@ impl Memory {
 
     fn advance_timers(&mut self, cycles: u32) {
         self.now += cycles as u64;
-        // The sound chip runs at a quarter of the CPU clock.
-        let gb = (self.now >> 2) - ((self.now - cycles as u64) >> 2);
-        self.pending += gb as u32;
+        self.pending += cycles;
         let mut carry = 0;
         for i in 0..4 {
             let t = &mut self.timers[i];
@@ -548,6 +546,14 @@ impl Machine {
 
     pub fn read32(&mut self, addr: u32) -> u32 {
         self.mem.read32(addr & !3)
+    }
+
+    pub fn write8(&mut self, addr: u32, v: u8) {
+        self.mem.write8(addr, v)
+    }
+
+    pub fn write16(&mut self, addr: u32, v: u16) {
+        self.mem.write16(addr & !1, v)
     }
 
     pub fn write32(&mut self, addr: u32, v: u32) {
