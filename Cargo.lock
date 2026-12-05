@@ -1243,6 +1243,7 @@ name = "gb-music"
 version = "0.2.1"
 dependencies = [
  "gb-core",
+ "gba-core",
  "proptest",
  "serde",
  "symphonia",
@@ -1266,6 +1267,13 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-window-state",
  "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
+name = "gba-core"
+version = "0.2.1"
+dependencies = [
+ "gb-core",
 ]
 
 [[package]]

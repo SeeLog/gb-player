@@ -135,7 +135,7 @@ fn wav(t: &Text, path: &str, song: &str, out: &str, rest: &[String]) -> Result<(
         .get(index)
         .ok_or(t.get("err_no_song"))?
         .clone();
-    if stems && player.driver().is_none() {
+    if stems && !player.has_channels() {
         return Err(t.get("err_stems_audio").to_string());
     }
     let length = length_of(&player, &s)?;

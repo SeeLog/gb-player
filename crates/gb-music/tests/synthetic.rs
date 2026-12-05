@@ -281,7 +281,7 @@ fn gen2_detect_play_and_loop() {
     assert!(peak(&mut player, 1.0) > 0.05);
 
     let song = player.songs()[0].clone();
-    let len = analyze(&rom, player.driver().unwrap(), &song, 2000).unwrap();
+    let len = analyze(&rom.clone().into(), player.driver().unwrap(), &song, 2000).unwrap();
     assert!(
         matches!(len, SongLength::Loops { period: 256, .. }),
         "{len:?}"
@@ -316,7 +316,7 @@ fn gen1_detect_play_and_loop() {
     assert!(peak(&mut player, 1.0) > 0.05);
 
     let song = player.songs()[1].clone();
-    let len = analyze(&rom, player.driver().unwrap(), &song, 2000).unwrap();
+    let len = analyze(&rom.clone().into(), player.driver().unwrap(), &song, 2000).unwrap();
     assert!(
         matches!(len, SongLength::Loops { period: 256, .. }),
         "{len:?}"
@@ -425,7 +425,7 @@ fn a_song_database_entry_drives_an_unknown_engine() {
     assert!(peak(&mut player, 1.0) > 0.05);
     assert_eq!(player.state(), PlayState::Playing);
     let song = driver.songs[2].clone();
-    let len = analyze(&rom, &driver, &song, 2000).unwrap();
+    let len = analyze(&rom.clone().into(), &driver, &song, 2000).unwrap();
     assert!(
         matches!(len, SongLength::Loops { period: 256, .. }),
         "{len:?}"
@@ -455,7 +455,7 @@ fn hostile_playbacks_stay_inside_their_budget() {
     player.play(0);
     assert!(matches!(player.state(), PlayState::Failed(_)));
     let song = driver.songs[0].clone();
-    assert!(analyze(&rom.0, &driver, &song, 100).is_err());
+    assert!(analyze(&rom.0.clone().into(), &driver, &song, 100).is_err());
 }
 
 /// A GBS file of the toy engine: init at $0400 (song number in A), play at $0410.

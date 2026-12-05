@@ -213,7 +213,13 @@ struct Wave {
     timer: i32,
     pos: u8,
     sample: u8,
-    ram: [u8; 16],
+    /// Two banks of 16 bytes. The Game Boy has only bank 0; the GBA plays one bank (or
+    /// both, as 64 samples) while the CPU writes the other.
+    ram: [u8; 32],
+    bank: u8,
+    double: bool,
+    /// GBA only: NR32 bit 7 plays the channel at 75%.
+    force75: bool,
 }
 
 impl Wave {
@@ -225,8 +231,9 @@ impl Wave {
         self.timer -= cycles;
         while self.timer <= 0 {
             self.timer += self.period();
-            self.pos = (self.pos + 1) & 31;
-            let byte = self.ram[(self.pos >> 1) as usize];
+            self.pos = (self.pos + 1) & if self.double { 63 } else { 31 };
+            let index = (self.bank as usize * 16 + (self.pos >> 1) as usize) & 31;
+            let byte = self.ram[index];
             self.sample = if self.pos & 1 == 0 {
                 byte >> 4
             } else {
@@ -241,6 +248,9 @@ impl Wave {
         }
         if !self.enabled {
             return Some(0);
+        }
+        if self.force75 {
+            return Some((self.sample * 3) >> 2);
         }
         Some(match self.volume_code {
             0 => 0,
@@ -388,6 +398,11 @@ pub struct Apu {
     output_enabled: bool,
     /// Key-ons per channel, wrapping round (see [`ChannelState::triggers`]).
     triggers: [u8; 4],
+    /// GBA only: the scale of the four channels (SOUNDCNT_H: 25%, 50% or 100%).
+    pub psg_scale: f32,
+    /// GBA only: sound added after the four channels, such as Direct Sound, in units of
+    /// one channel at full volume (left, right).
+    pub external: [f32; 2],
 }
 
 impl Apu {
@@ -416,6 +431,8 @@ impl Apu {
             levels: [0.0; 4],
             output_enabled: true,
             triggers: [0; 4],
+            psg_scale: 1.0,
+            external: [0.0; 2],
         };
         apu.set_sample_rate(sample_rate);
         apu
@@ -490,6 +507,31 @@ impl Apu {
                 triggers: self.triggers[i],
             }
         })
+    }
+
+    /// GBA wave RAM (0x04000090-9F): reads and writes reach the bank not being played.
+    pub fn read_wave_gba(&self, index: usize) -> u8 {
+        self.ch3.ram[(index & 15) + (1 - self.ch3.bank as usize) * 16]
+    }
+
+    pub fn write_wave_gba(&mut self, index: usize, v: u8) {
+        self.ch3.ram[(index & 15) + (1 - self.ch3.bank as usize) * 16] = v;
+    }
+
+    /// GBA SOUND3CNT_L (NR30): bit 5 plays both banks as 64 samples, bit 6 picks the bank
+    /// that plays. The rest is the Game Boy's NR30.
+    pub fn write_nr30_gba(&mut self, v: u8) {
+        self.ch3.double = v & 0x20 != 0;
+        self.ch3.bank = (v >> 6) & 1;
+        self.write(0xFF1A, v);
+    }
+
+    /// GBA SOUND3CNT_H high byte (NR32): bit 7 forces 75%, the rest is the Game Boy's NR32.
+    pub fn write_nr32_gba(&mut self, v: u8) {
+        if self.power {
+            self.ch3.force75 = v & 0x80 != 0;
+        }
+        self.write(0xFF1C, v);
     }
 
     pub fn read(&self, addr: u16) -> u8 {
@@ -740,9 +782,11 @@ impl Apu {
                 }
             }
             let nr50 = self.regs[0x14];
-            l *= (((nr50 >> 4) & 7) + 1) as f32 / 8.0;
-            r *= ((nr50 & 7) + 1) as f32 / 8.0;
+            l *= (((nr50 >> 4) & 7) + 1) as f32 / 8.0 * self.psg_scale;
+            r *= ((nr50 & 7) + 1) as f32 / 8.0 * self.psg_scale;
         }
+        l += self.external[0];
+        r += self.external[1];
         let w = c as f32;
         self.acc_l += l * w;
         self.acc_r += r * w;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gb-core", "crates/gb-music", "app"]
+members = ["crates/gb-core", "crates/gba-core", "crates/gb-music", "app"]
 
 [workspace.package]
 edition = "2021"

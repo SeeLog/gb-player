@@ -1601,7 +1601,7 @@ impl Session {
                                     number: p + 1,
                                     width,
                                     length: None,
-                                    channels: !audio,
+                                    channels: !audio && !is_gba_file(&e.path),
                                 }
                             }
                         }
@@ -1631,9 +1631,15 @@ impl Session {
 }
 
 /// Song `index` of `rom` to export as `number`: a folder's by its file.
+/// Whether `path` is named as a GBA ROM, whose songs have no channels of their own.
+fn is_gba_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("gba"))
+}
+
 fn rom_item(rom: &Rom, index: usize, number: usize, width: usize) -> Item {
     let (path, song, channels) = match &rom.kind {
-        Kind::Game { .. } => (rom.path.clone(), index, true),
+        Kind::Game { driver, .. } => (rom.path.clone(), index, !driver.is_gba()),
         Kind::Folder { files } => (files[index].clone(), 0, false),
     };
     Item {

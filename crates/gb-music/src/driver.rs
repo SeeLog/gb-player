@@ -5,9 +5,14 @@
 //! pret disassemblies (pokered, pokeyellow, pokegold, pokecrystal); the same engine code is
 //! shared by the Japanese and international releases, only at different addresses.
 
-use gb_core::{CallError, Header, Machine};
+use std::sync::Arc;
+
+use gb_core::{Header, Machine};
+
+use crate::console::{CallError, Console};
 
 use crate::length::SongLength;
+use crate::mp2k::Mp2k;
 use crate::pattern::{word, Pattern};
 use crate::playback::{Playback, Rate, Reg, Step, Target, Value};
 use crate::probe::{ChannelProbe, Field, SongCheck};
@@ -60,6 +65,8 @@ pub enum Engine {
     Gen2 { play_music: u16, update_sound: u16 },
     /// No built-in detector: driven by the playback of the game's song database entry.
     Configured,
+    /// A GBA game's MusicPlayer2000.
+    Mp2k(Mp2k),
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +101,9 @@ fn rom_at(rom: &[u8], bank: u8, addr: u16) -> Option<&[u8]> {
 impl Driver {
     /// Find the sound engine of `rom` and the song database entries of its songs.
     pub fn detect(rom: &[u8]) -> Option<Driver> {
+        if gba_core::is_gba_rom(rom) {
+            return Driver::detect_gba(rom);
+        }
         if rom.len() < 0x8000 {
             return None;
         }
@@ -120,6 +130,56 @@ impl Driver {
         };
         driver.warnings = warnings;
         Some(driver)
+    }
+
+    /// A GBA game's engine; its songs are the music in its song table, without names yet.
+    fn detect_gba(rom: &[u8]) -> Option<Driver> {
+        let mp2k = Mp2k::find(rom)?;
+        let songs = mp2k
+            .music(rom)
+            .into_iter()
+            .enumerate()
+            .map(|(index, s)| Song {
+                index,
+                key: None,
+                id: s.id,
+                bank: 0,
+                length: None,
+            })
+            .collect();
+        Some(Driver {
+            engine: Engine::Mp2k(mp2k),
+            probe: None,
+            series: String::new(),
+            // Not in the song database yet: the header title stands for the game's name.
+            game_id: gba_core::title(rom).unwrap_or_default(),
+            songs,
+            playback: Playback {
+                rate: Rate::VBlank,
+                setup: Vec::new(),
+                start: Vec::new(),
+                update: Vec::new(),
+            },
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Whether the driver runs on a GBA.
+    pub fn is_gba(&self) -> bool {
+        matches!(self.engine, Engine::Mp2k(_))
+    }
+
+    /// A console that has just been switched on with `rom` in it, for this driver.
+    pub fn console(
+        &self,
+        rom: &Arc<[u8]>,
+        sample_rate: u32,
+    ) -> Result<Console, gb_core::CartridgeError> {
+        Ok(if self.is_gba() {
+            Console::Gba(Box::new(gba_core::Machine::new(rom.clone(), sample_rate)))
+        } else {
+            Console::Gb(Box::new(Machine::new(rom.to_vec(), sample_rate)?))
+        })
     }
 
     /// The driver a song database entry with a playback describes; `None` if it has none or
@@ -149,24 +209,36 @@ impl Driver {
     }
 
     /// Reset the sound engine and start `song`.
-    pub fn play(&self, m: &mut Machine, song: &Song) -> Result<(), CallError> {
-        self.playback.start(m, song)
+    pub fn play(&self, m: &mut Console, song: &Song) -> Result<(), CallError> {
+        match (&self.engine, m) {
+            (Engine::Mp2k(e), Console::Gba(m)) => Ok(e.start(m, song.id)?),
+            (Engine::Mp2k(_), _) | (_, Console::Gba(_)) => Err(CallError::WrongConsole),
+            (_, Console::Gb(m)) => Ok(self.playback.start(m, song)?),
+        }
     }
 
     /// Play one video frame of music; see [`Playback::run_frame`].
-    pub fn run_frame(&self, m: &mut Machine, phase: &mut u32) -> Result<u32, CallError> {
-        self.playback.run_frame(m, phase)
+    pub fn run_frame(&self, m: &mut Console, phase: &mut u32) -> Result<u32, CallError> {
+        self.run_scaled(m, phase, gb_core::CYCLES_PER_FRAME)
     }
 
     /// Play one video frame during which `music` T-cycles of the music's clock pass; see
-    /// [`Playback::run_scaled`].
+    /// [`Playback::run_scaled`]. MP2K always plays one frame of music: its updates fill
+    /// the buffer the sound DMA plays in step with the frames.
     pub fn run_scaled(
         &self,
-        m: &mut Machine,
+        m: &mut Console,
         phase: &mut u32,
         music: u32,
     ) -> Result<u32, CallError> {
-        self.playback.run_scaled(m, phase, music)
+        match (&self.engine, m) {
+            (Engine::Mp2k(e), Console::Gba(m)) => {
+                e.run_frame(m)?;
+                Ok(1)
+            }
+            (Engine::Mp2k(_), _) | (_, Console::Gba(_)) => Err(CallError::WrongConsole),
+            (_, Console::Gb(m)) => Ok(self.playback.run_scaled(m, phase, music)?),
+        }
     }
 }
 
@@ -255,7 +327,7 @@ impl Engine {
                 vec![call(update_sound, &[])],
             ),
             // Described by data instead; see Driver::from_game.
-            Engine::Configured => (Vec::new(), Vec::new()),
+            Engine::Configured | Engine::Mp2k(_) => (Vec::new(), Vec::new()),
         };
         Playback {
             rate: Rate::VBlank,
