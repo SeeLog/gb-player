@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 gb-core = { path = "../gb-core" }
 gba-core = { path = "../gba-core" }
+nds-core = { path = "../nds-core" }
 serde = { version = "1", features = ["derive"] }
 symphonia = { version = "0.6", features = ["aac", "aiff", "alac", "isomp4", "mp3"] }
 toml = "1"

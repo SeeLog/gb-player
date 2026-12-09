@@ -48,9 +48,9 @@ pub struct RomView {
     pub id: String,
     /// Whether it is a folder of audio files: its songs have no channels of their own.
     pub folder: bool,
-    /// Whether it is a GBA game: its songs play on their own tracks, not the Game Boy's four
-    /// channels, and from the line out only.
-    pub gba: bool,
+    /// The console it plays on: "gb", "gba" or "nds". A GBA or DS game's songs play on
+    /// their own tracks, not the Game Boy's four channels, and from the line out only.
+    pub console: &'static str,
     pub game: String,
     pub title: String,
     pub path: String,
@@ -135,7 +135,7 @@ pub struct LibraryView {
     /// The volume of each Game Boy channel, from 0 to 1.
     pub channel_volumes: [f32; 4],
     pub muted: [bool; 4],
-    /// The same for the tracks of the GBA song playing, which start afresh with each song.
+    /// The same for the tracks of the GBA or DS song playing, which start afresh with each song.
     pub track_volumes: Vec<f32>,
     pub track_muted: Vec<bool>,
     pub theme: String,
@@ -172,7 +172,7 @@ pub struct TickView {
     pub length: LengthView,
     /// The tempo the song plays at, in percent of its own; 100 for audio files.
     pub tempo: u32,
-    /// The song's channels: the Game Boy's four, or a GBA song's tracks (`tracks`).
+    /// The song's channels: the Game Boy's four, or a GBA or DS song's tracks (`tracks`).
     pub channels: usize,
     pub tracks: bool,
     pub levels: Vec<f32>,

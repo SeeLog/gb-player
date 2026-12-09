@@ -53,7 +53,7 @@ pub struct Session {
     /// The id of the ROM whose songs the UI shows (or showed before a playlist).
     shown: Option<String>,
     muted: [bool; 4],
-    /// The tracks of the GBA song playing, muted or at a volume; they start afresh with each
+    /// The tracks of the GBA or DS song playing, muted or at a volume; they start afresh with each
     /// song (`track_song`: the ROM and song they are for).
     track_muted: [bool; MAX_CHANNELS],
     track_volumes: [f32; MAX_CHANNELS],
@@ -108,8 +108,18 @@ enum Kind {
 }
 
 impl Rom {
-    fn is_gba(&self) -> bool {
-        matches!(&self.kind, Kind::Game { driver, .. } if driver.is_gba())
+    /// Whether it is a GBA or DS game, whose channels are its songs' tracks.
+    fn has_tracks(&self) -> bool {
+        matches!(&self.kind, Kind::Game { driver, .. } if !driver.is_gb())
+    }
+
+    /// The console it plays on, as [`RomView::console`] names it.
+    fn console(&self) -> &'static str {
+        match &self.kind {
+            Kind::Game { driver, .. } if driver.is_nds() => "nds",
+            Kind::Game { driver, .. } if driver.is_gba() => "gba",
+            _ => "gb",
+        }
     }
 
     fn has_song(&self, index: usize) -> bool {
@@ -256,9 +266,10 @@ impl Session {
         self.rom(self.loaded.as_deref()?)
     }
 
-    /// Whether the game in the output is a GBA's, whose channels are its songs' tracks.
-    fn loaded_gba(&self) -> bool {
-        self.loaded_rom().is_some_and(Rom::is_gba)
+    /// Whether the game in the output is a GBA's or a DS's, whose channels are its songs'
+    /// tracks.
+    fn loaded_tracks(&self) -> bool {
+        self.loaded_rom().is_some_and(Rom::has_tracks)
     }
 
     /// The ROM the UI shows, or else the first one.
@@ -881,10 +892,10 @@ impl Session {
     }
 
     /// Set a channel's volume: one of the Game Boy's (kept in the settings), or a track of
-    /// the GBA song playing.
+    /// the GBA or DS song playing.
     pub fn set_channel_volume(&mut self, channel: usize, volume: f32) {
         let volume = volume.clamp(0.0, 1.0);
-        let slot = if self.loaded_gba() {
+        let slot = if self.loaded_tracks() {
             self.track_volumes.get_mut(channel)
         } else {
             self.settings.channel_volumes.get_mut(channel)
@@ -895,7 +906,7 @@ impl Session {
     }
 
     pub fn set_muted(&mut self, channel: usize, muted: bool) {
-        let slot = if self.loaded_gba() {
+        let slot = if self.loaded_tracks() {
             self.track_muted.get_mut(channel)
         } else {
             self.muted.get_mut(channel)
@@ -962,7 +973,7 @@ impl Session {
                 .map(|rom| RomView {
                     id: rom.id.clone(),
                     folder: matches!(rom.kind, Kind::Folder { .. }),
-                    gba: rom.is_gba(),
+                    console: rom.console(),
                     game: rom.names.game.clone(),
                     title: rom.title.clone(),
                     path: rom.path.display().to_string(),
@@ -1544,9 +1555,9 @@ impl Session {
             return (view, changed);
         };
         let channels = kind.map_or(0, |c| c.count());
-        // A GBA song's tracks start afresh, heard at full volume.
+        // A GBA or DS song's tracks start afresh, heard at full volume.
         let song = self.loaded.clone().zip(current);
-        if self.loaded_gba() && song != self.track_song {
+        if self.loaded_tracks() && song != self.track_song {
             self.track_muted = [false; MAX_CHANNELS];
             self.track_volumes = [1.0; MAX_CHANNELS];
             changed = true;
@@ -1656,7 +1667,7 @@ impl Session {
                                     number: p + 1,
                                     width,
                                     length: None,
-                                    channels: !audio && !is_gba_file(&e.path),
+                                    channels: !audio && !has_tracks_file(&e.path),
                                 }
                             }
                         }
@@ -1686,15 +1697,15 @@ impl Session {
 }
 
 /// Song `index` of `rom` to export as `number`: a folder's by its file.
-/// Whether `path` is named as a GBA ROM, whose songs have no channels of their own.
-fn is_gba_file(path: &Path) -> bool {
+/// Whether `path` is named as a GBA or DS ROM, whose songs have no channels of their own.
+fn has_tracks_file(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("gba"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("gba") || e.eq_ignore_ascii_case("nds"))
 }
 
 fn rom_item(rom: &Rom, index: usize, number: usize, width: usize) -> Item {
     let (path, song, channels) = match &rom.kind {
-        Kind::Game { driver, .. } => (rom.path.clone(), index, !driver.is_gba()),
+        Kind::Game { driver, .. } => (rom.path.clone(), index, driver.is_gb()),
         Kind::Folder { files } => (files[index].clone(), 0, false),
     };
     Item {

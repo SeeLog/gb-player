@@ -9,10 +9,11 @@ use std::sync::Arc;
 
 use gb_core::{Header, Machine};
 
-use crate::console::{CallError, Console, Gba};
+use crate::console::{CallError, Console, Gba, Nds};
 
 use crate::length::SongLength;
 use crate::mp2k::{Mp2k, TEMPO_OWN};
+use crate::nitro::{self, Nitro};
 use crate::pattern::{word, Pattern};
 use crate::playback::{Playback, Rate, Reg, Step, Target, Value};
 use crate::probe::{ChannelProbe, Field, SongCheck};
@@ -67,6 +68,8 @@ pub enum Engine {
     Configured,
     /// A GBA game's MusicPlayer2000.
     Mp2k(Mp2k),
+    /// A DS game's SDK sound driver.
+    Nitro(Nitro),
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +104,9 @@ fn rom_at(rom: &[u8], bank: u8, addr: u16) -> Option<&[u8]> {
 impl Driver {
     /// Find the sound engine of `rom` and the song database entries of its songs.
     pub fn detect(rom: &[u8]) -> Option<Driver> {
+        if nitro::is_nds_rom(rom) {
+            return Driver::detect_nds(rom);
+        }
         if gba_core::is_gba_rom(rom) {
             return Driver::detect_gba(rom);
         }
@@ -138,7 +144,28 @@ impl Driver {
     fn detect_gba(rom: &[u8]) -> Option<Driver> {
         let mp2k = Mp2k::find(rom)?;
         let title = gba_core::title(rom).unwrap_or_default();
-        let music = mp2k.music(rom);
+        let music = mp2k.music(rom).into_iter().map(|s| (s.id, None)).collect();
+        Some(Driver::with_song_table(Engine::Mp2k(mp2k), title, music))
+    }
+
+    /// A DS game's driver; its songs are the music in its sound archive, named by the song
+    /// database where a game there lists the header title, and otherwise by the names the
+    /// archive itself has for them.
+    fn detect_nds(rom: &[u8]) -> Option<Driver> {
+        let nitro = Nitro::find(rom)?;
+        let title = nitro::title(rom).unwrap_or_default();
+        let music = nitro
+            .music(rom)
+            .into_iter()
+            .map(|s| (s.id, s.name))
+            .collect();
+        Some(Driver::with_song_table(Engine::Nitro(nitro), title, music))
+    }
+
+    /// The driver of a game whose ROM lists its songs: `music` has each one's number and
+    /// the name the ROM has for it, if any. The song database (built in or the user's)
+    /// names them where a game there lists the header `title`, and hides what it marks.
+    fn with_song_table(engine: Engine, title: String, music: Vec<(u16, Option<String>)>) -> Driver {
         let (user, warnings) = songdb::user_series();
         let mut all: Vec<(&str, &songdb::Series)> = songdb::builtin_series().collect();
         all.extend(user.iter().map(|(name, series)| (name.as_str(), series)));
@@ -151,15 +178,17 @@ impl Driver {
         });
         let game = found.map(|(_, g)| g);
         let mut songs = Vec::new();
-        for s in &music {
-            let def = game.and_then(|g| g.song(s.id));
+        for (id, name) in music {
+            let def = game.and_then(|g| g.song(id));
             if def.is_some_and(|d| d.hidden) {
                 continue;
             }
-            songs.push(Song::new(songs.len(), s.id, 0, def));
+            let mut song = Song::new(songs.len(), id, 0, def);
+            song.key = song.key.or(name);
+            songs.push(song);
         }
-        Some(Driver {
-            engine: Engine::Mp2k(mp2k),
+        Driver {
+            engine,
             probe: None,
             series: found.map_or_else(String::new, |(name, _)| name.to_string()),
             // A game the song database does not know goes by its header title.
@@ -172,12 +201,23 @@ impl Driver {
                 update: Vec::new(),
             },
             warnings,
-        })
+        }
     }
 
     /// Whether the driver runs on a GBA.
     pub fn is_gba(&self) -> bool {
         matches!(self.engine, Engine::Mp2k(_))
+    }
+
+    /// Whether the driver runs on a DS.
+    pub fn is_nds(&self) -> bool {
+        matches!(self.engine, Engine::Nitro(_))
+    }
+
+    /// Whether the driver runs on a Game Boy (Color), whose four channels are the same in
+    /// every song; a GBA or DS song plays on tracks of its own.
+    pub fn is_gb(&self) -> bool {
+        !self.is_gba() && !self.is_nds()
     }
 
     /// A console that has just been switched on with `rom` in it, for this driver.
@@ -186,13 +226,15 @@ impl Driver {
         rom: &Arc<[u8]>,
         sample_rate: u32,
     ) -> Result<Console, gb_core::CartridgeError> {
-        Ok(if self.is_gba() {
-            Console::Gba(Box::new(Gba::new(gba_core::Machine::new(
+        Ok(match &self.engine {
+            Engine::Mp2k(_) => Console::Gba(Box::new(Gba::new(gba_core::Machine::new(
                 rom.clone(),
                 sample_rate,
-            ))))
-        } else {
-            Console::Gb(Box::new(Machine::new(rom.to_vec(), sample_rate)?))
+            )))),
+            Engine::Nitro(e) => {
+                Console::Nds(Box::new(Nds::new(e.machine(rom, sample_rate), rom.clone())))
+            }
+            _ => Console::Gb(Box::new(Machine::new(rom.to_vec(), sample_rate)?)),
         })
     }
 
@@ -226,7 +268,10 @@ impl Driver {
     pub fn play(&self, m: &mut Console, song: &Song) -> Result<(), CallError> {
         match (&self.engine, m) {
             (Engine::Mp2k(e), Console::Gba(m)) => Ok(e.start(m, song.id)?),
-            (Engine::Mp2k(_), _) | (_, Console::Gba(_)) => Err(CallError::WrongConsole),
+            (Engine::Nitro(e), Console::Nds(n)) => Ok(e.start(n, song.id)?),
+            (Engine::Mp2k(_) | Engine::Nitro(_), _) | (_, Console::Gba(_) | Console::Nds(_)) => {
+                Err(CallError::WrongConsole)
+            }
             (_, Console::Gb(m)) => Ok(self.playback.start(m, song)?),
         }
     }
@@ -239,21 +284,29 @@ impl Driver {
     /// Play one video frame during which `music` T-cycles of the music's clock pass; see
     /// [`Playback::run_scaled`]. MP2K runs once a frame, as its updates fill the buffer the
     /// sound DMA plays in step with the frames, and plays at another tempo by its own tempo
-    /// factor.
+    /// factor. A DS runs by its own timers, and its driver has a tempo factor too.
     pub fn run_scaled(
         &self,
         m: &mut Console,
         phase: &mut u32,
         music: u32,
     ) -> Result<u32, CallError> {
+        // Both tempo factors are 256 for the song's own tempo.
+        let frame = gb_core::CYCLES_PER_FRAME as u64;
+        let tempo = (music as u64 * TEMPO_OWN as u64 + frame / 2) / frame;
+        let tempo = tempo.clamp(1, u16::MAX as u64) as u16;
         match (&self.engine, m) {
             (Engine::Mp2k(e), Console::Gba(g)) => {
-                let frame = gb_core::CYCLES_PER_FRAME as u64;
-                let tempo = (music as u64 * TEMPO_OWN as u64 + frame / 2) / frame;
-                e.run_frame(g, tempo.clamp(1, u16::MAX as u64) as u16)?;
+                e.run_frame(g, tempo)?;
                 Ok(1)
             }
-            (Engine::Mp2k(_), _) | (_, Console::Gba(_)) => Err(CallError::WrongConsole),
+            (Engine::Nitro(e), Console::Nds(n)) => {
+                e.run_frame(n, tempo)?;
+                Ok(1)
+            }
+            (Engine::Mp2k(_) | Engine::Nitro(_), _) | (_, Console::Gba(_) | Console::Nds(_)) => {
+                Err(CallError::WrongConsole)
+            }
             (_, Console::Gb(m)) => Ok(self.playback.run_scaled(m, phase, music)?),
         }
     }
@@ -344,7 +397,7 @@ impl Engine {
                 vec![call(update_sound, &[])],
             ),
             // Described by data instead; see Driver::from_game.
-            Engine::Configured | Engine::Mp2k(_) => (Vec::new(), Vec::new()),
+            Engine::Configured | Engine::Mp2k(_) | Engine::Nitro(_) => (Vec::new(), Vec::new()),
         };
         Playback {
             rate: Rate::VBlank,
