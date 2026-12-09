@@ -1013,9 +1013,9 @@ fn fill_stream(ram: &mut Ram, stream: &mut Stream, file: &StreamFile) {
     while stream.filled + STREAM_GUARD < stream.played + STREAM_BUFFER as u64 {
         let at = (stream.filled % STREAM_BUFFER as u64) as u32 * 2;
         let from = file.played(stream.filled);
-        for i in 0..stream.count {
+        for (i, buffer) in stream.buffers.iter().enumerate().take(stream.count) {
             let sample = from.map_or(0, |s| file.sample(i, s));
-            ram.write16(stream.buffers[i] + at, sample as u16);
+            ram.write16(buffer + at, sample as u16);
         }
         stream.filled += 1;
     }
