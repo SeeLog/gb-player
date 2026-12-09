@@ -5,7 +5,7 @@
 id = "diamond-pearl"
 titles = ["POKEMON D", "POKEMON P"]
 songs = [
-    { id = 1000, key = "dummy", hidden = true },
+    { id = 1000, key = "dummy" },
     { id = 1001, key = "silence_field", hidden = true },
     { id = 1002, key = "silence_dungeon", hidden = true },
     { id = 1003, key = "test_title", hidden = true },
@@ -203,7 +203,7 @@ songs = [
 id = "platinum"
 titles = ["POKEMON PL"]
 songs = [
-    { id = 1000, key = "dummy", hidden = true },
+    { id = 1000, key = "dummy" },
     { id = 1001, key = "silence_field", hidden = true },
     { id = 1002, key = "silence_dungeon", hidden = true },
     { id = 1003, key = "test_title", hidden = true },
