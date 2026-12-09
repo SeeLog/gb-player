@@ -1,0 +1,9 @@
+[package]
+name = "nds-core"
+description = "Minimal Nintendo DS emulation core (the ARM7 side: CPU, timers, interrupts, IPC, SPI, sound) for music playback"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

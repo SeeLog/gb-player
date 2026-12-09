@@ -6,7 +6,7 @@
 // Everything is in full ink, which keeps the screen's own contrast, so the channels differ in
 // shape: pulse 1 solid, pulse 2 outlined and the wave channel dotted, each bar as tall as its
 // key's row and starting afresh where the channel is keyed on again. The noise has no pitch: it is
-// a strip of hits along the bottom, solid for a low clock and dotted for a high one. A GBA song's
+// a strip of hits along the bottom, solid for a low clock and dotted for a high one. A GBA or DS song's
 // tracks all have a pitch, and take the three shapes in turn, the first track on top. Muted
 // channels are left out (their notes are still gathered, for when they are heard again). The rows, names and the noise strip grow with the canvas, for the big
 // view. The notes are gathered from every tick into one history, whatever shows them, so a
@@ -20,7 +20,7 @@ import { tickStore } from "./tick";
 
 /** Frames kept, enough for a canvas as wide as a big screen. */
 const HISTORY = 1536;
-/** The most channels: a GBA song's tracks. */
+/** The most channels: a GBA or DS song's tracks. */
 const MAX_CHANNELS = 16;
 /** Frames of music a second (FRAME_RATE in gb-music). */
 const FRAME_RATE = 4194304 / 70224;
@@ -55,7 +55,7 @@ const ring = {
   note: new Uint8Array(HISTORY * MAX_CHANNELS),
   volume: new Uint8Array(HISTORY * MAX_CHANNELS),
   keyed: new Uint8Array(HISTORY * MAX_CHANNELS),
-  /** How many channels the song has, and whether they are a GBA song's tracks (all with a
+  /** How many channels the song has, and whether they are a GBA or DS song's tracks (all with a
    * pitch, no noise). */
   channels: 4,
   tracks: false,
@@ -185,11 +185,11 @@ export default function Notes({
       const to = keyboard ? Math.min(total - 1, now + Math.ceil((w - x0) / fw) + 1) : now;
       const at = (j: number) => (j % HISTORY) * MAX_CHANNELS;
       const { tracks, channels } = ring;
-      // The channels with a pitch: a GBA song's every track, the Game Boy's first three.
+      // The channels with a pitch: a GBA or DS song's every track, the Game Boy's first three.
       const pitched = tracks ? channels : 3;
 
       const top = 2;
-      // A GBA song has no noise strip.
+      // A GBA or DS song has no noise strip.
       const noiseH = tracks ? 0 : Math.max(NOISE_H, Math.round(h * NOISE_SHARE));
       const pitchH = h - noiseH - (tracks ? 0 : 4) - top;
 
@@ -277,7 +277,7 @@ export default function Notes({
         const p = at(j - 1) + ch;
         return !keyed[k] && volume[p] > 0 && volume[k] > 0 && note[p] === note[k];
       };
-      // Wave first, as it is mostly under the others, and pulse 1 on top; a GBA song's last
+      // Wave first, as it is mostly under the others, and pulse 1 on top; a GBA or DS song's last
       // track first and its first on top. Solid, outlined and dotted in turn.
       const order = Array.from({ length: pitched }, (_, i) => pitched - 1 - i);
       for (const ch of order) {

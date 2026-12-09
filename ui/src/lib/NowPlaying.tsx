@@ -31,7 +31,7 @@ const TEMPOS = [
 const round =
   "grid size-[42px] place-items-center rounded-full border border-line bg-panel-2 text-text hover:border-faint";
 
-/** Which channels are muted: the Game Boy's four, or the tracks of the GBA song playing. */
+/** Which channels are muted: the Game Boy's four, or the tracks of the GBA or DS song playing. */
 export function useMuted(library: Library): boolean[] {
   const tracks = useTick((tick) => tick?.tracks ?? false);
   return tracks ? library.trackMuted : library.muted;
@@ -60,9 +60,10 @@ export default memo(function NowPlaying({
 }) {
   const [volume, setVolume] = useState(library.volume);
   useEffect(() => setVolume(library.volume), [library.volume]);
-  // A GBA plays from its line out: the GBC's speaker and headphones are not its own.
+  // A GBA or a DS plays from its line out: the GBC's speaker and headphones are not its own.
   const rom = useTick((tick) => tick?.rom ?? null);
-  const gba = library.roms.find((r) => r.id === rom)?.gba ?? false;
+  const console = library.roms.find((r) => r.id === rom)?.console ?? "gb";
+  const lineOnly = console !== "gb";
 
   return (
     <aside className="flex flex-col gap-3.5 overflow-y-auto bg-panel px-[18px] py-3.5">
@@ -104,8 +105,11 @@ export default memo(function NowPlaying({
         </Row>
 
         <Row icon="speaker" label={t("output")}>
-          <Tip text={gba ? t("output_gba") : undefined}>
-            <div className={gba ? "pointer-events-none opacity-45" : ""} aria-disabled={gba}>
+          <Tip text={lineOnly ? t(console === "nds" ? "output_nds" : "output_gba") : undefined}>
+            <div
+              className={lineOnly ? "pointer-events-none opacity-45" : ""}
+              aria-disabled={lineOnly}
+            >
               <Segmented
                 label={t("output")}
                 options={PROFILES.map((profile) => ({
@@ -113,13 +117,13 @@ export default memo(function NowPlaying({
                   text: t(`output_${profile}`),
                   title: t(`output_${profile}_hint`),
                 }))}
-                value={gba ? "line" : library.profile}
+                value={lineOnly ? "line" : library.profile}
                 onChange={(profile) => api.setProfile(profile, library.speakerNoise)}
                 small
               />
             </div>
           </Tip>
-          {!gba && library.profile !== "line" && (
+          {!lineOnly && library.profile !== "line" && (
             <Toggle
               checked={library.speakerNoise}
               onChange={(on) => api.setProfile(library.profile, on)}
@@ -556,7 +560,7 @@ function Channels({
   muted: boolean[];
   volumes: number[];
   t: Translate;
-  /** Less padding, for a GBA song's many tracks. */
+  /** Less padding, for a GBA or DS song's many tracks. */
   compact?: boolean;
 }) {
   const levels = useRef<(HTMLSpanElement | null)[]>([]);

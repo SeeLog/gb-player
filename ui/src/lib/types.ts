@@ -19,8 +19,9 @@ export interface RomView {
   id: string;
   /** Whether it is a folder of audio files: its songs have no channels of their own. */
   folder: boolean;
-  /** Whether it is a GBA game: its songs play on their own tracks, from the line out only. */
-  gba: boolean;
+  /** The console it plays on. A GBA or DS game's songs play on their own tracks, from the
+   *  line out only. */
+  console: "gb" | "gba" | "nds";
   game: string;
   title: string;
   path: string;

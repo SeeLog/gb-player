@@ -10,6 +10,7 @@ use crate::console::{CallError, Console};
 
 use crate::driver::{Driver, Engine, Song};
 use crate::length::{SongLength, FRAME_RATE};
+use crate::nitro::ANALYSIS_SPEED;
 use crate::probe::{ChannelKey, ChannelProbe, CHANNELS};
 
 /// The default number of frames [`analyze`] runs a song for: ten minutes of music, long
@@ -28,7 +29,9 @@ pub const ANALYSIS_FRAMES: u32 = (FRAME_RATE * 600.0) as u32;
 /// the engine's state: once a snapshot repeats, everything after it repeats exactly.
 ///
 /// MP2K is always followed through its score ([`crate::mp2k::Mp2k::analyze`]): its RAM
-/// holds the mixed sound and its echo, which never repeat.
+/// holds the mixed sound and its echo, which never repeat. So is a DS's driver
+/// ([`crate::nitro::Nitro::analyze`]), whose RAM holds the whole ARM7 program's state; it
+/// is played faster than its own tempo, as running a DS takes long.
 pub fn analyze(
     rom: &Arc<[u8]>,
     driver: &Driver,
@@ -45,6 +48,20 @@ pub fn analyze(
     driver.play(&mut console, song)?;
     match (&driver.engine, &mut console) {
         (Engine::Mp2k(e), Console::Gba(g)) => Ok(e.analyze(g, song.id, max_frames)?),
+        (Engine::Nitro(e), Console::Nds(n)) => {
+            let length = e.analyze(n, max_frames, ANALYSIS_SPEED)?;
+            if length != SongLength::Unknown {
+                return Ok(length);
+            }
+            // Played fast, a track may never be met at the same place twice; at the
+            // song's own tempo it is.
+            let Ok(Console::Nds(mut n)) = driver.console(rom, 48_000) else {
+                return Ok(length);
+            };
+            n.machine.mem.sound.set_output_enabled(false);
+            e.start(&mut n, song.id)?;
+            Ok(e.analyze(&mut n, max_frames, 1)?)
+        }
         (_, Console::Gb(m)) => match driver.probe {
             Some(probe) if probe.validate(m, song) => analyze_score(m, driver, probe, max_frames),
             _ => analyze_ram(m, driver, max_frames),

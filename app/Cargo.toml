@@ -1,6 +1,6 @@
 [package]
 name = "gb-player"
-description = "GUI player for Game Boy game music"
+description = "GUI player for Game Boy, Game Boy Advance and Nintendo DS game music"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true

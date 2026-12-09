@@ -273,7 +273,9 @@ impl Player {
             let (image, driver) = gbs::load(&rom).map_err(LoadError::Gbs)?;
             return Player::with_driver(image, sample_rate, driver);
         }
-        let title = if gba_core::is_gba_rom(&rom) {
+        let title = if crate::nitro::is_nds_rom(&rom) {
+            crate::nitro::title(&rom).unwrap_or_default()
+        } else if gba_core::is_gba_rom(&rom) {
             gba_core::title(&rom).unwrap_or_default()
         } else {
             gb_core::Header::parse(&rom)?.title
@@ -288,7 +290,9 @@ impl Player {
         sample_rate: u32,
         driver: Driver,
     ) -> Result<Player, LoadError> {
-        let title = if driver.is_gba() {
+        let title = if driver.is_nds() {
+            crate::nitro::title(&rom).unwrap_or_default()
+        } else if driver.is_gba() {
             gba_core::title(&rom).unwrap_or_default()
         } else {
             gb_core::Header::parse(&rom)?.title
@@ -449,7 +453,7 @@ impl Player {
     /// Whether a file per channel can be written: for Game Boy games, whose four channels
     /// are the same in every song.
     pub fn has_stems(&self) -> bool {
-        self.game().is_some_and(|g| !g.driver.is_gba())
+        self.game().is_some_and(|g| g.driver.is_gb())
     }
 
     /// Whether the tempo can change: for games, not audio files.
@@ -457,9 +461,9 @@ impl Player {
         self.game().is_some()
     }
 
-    /// Whether the GBC's speaker, headphones and noise apply: not to a GBA.
+    /// Whether the GBC's speaker, headphones and noise apply: not to a GBA or a DS.
     fn gbc_effects(&self) -> bool {
-        !self.game().is_some_and(|g| g.driver.is_gba())
+        !self.game().is_some_and(|g| !g.driver.is_gb())
     }
 
     pub fn length(&self) -> SongLength {
@@ -938,7 +942,7 @@ impl Player {
 
 impl Game {
     /// Start song `index` on a fresh machine, which gives every song the same clean starting
-    /// state. The user's mutes and volumes carry over, but a GBA song's tracks only to the
+    /// state. The user's mutes and volumes carry over, but a GBA or DS song's tracks only to the
     /// same song (`same`): another song's tracks are other parts.
     fn start(&mut self, index: usize, sample_rate: u32, same: bool) -> Result<(), CallError> {
         let song = self.driver.songs[index].clone();
@@ -948,7 +952,7 @@ impl Game {
                 .console(&self.rom, sample_rate)
                 .expect("ROM was already validated"),
         );
-        if same || !self.driver.is_gba() {
+        if same || self.driver.is_gb() {
             self.machine.copy_controls(&old);
         }
         self.phase = 0;

@@ -1,6 +1,6 @@
 [package]
 name = "gb-music"
-description = "Plays in-game music of Game Boy titles by driving their sound engines"
+description = "Plays in-game music of Game Boy, Game Boy Advance and Nintendo DS titles by driving their sound engines"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 gb-core = { path = "../gb-core" }
 gba-core = { path = "../gba-core" }
+nds-core = { path = "../nds-core" }
 serde = { version = "1", features = ["derive"] }
 symphonia = { version = "0.6", features = ["aac", "aiff", "alac", "isomp4", "mp3"] }
 toml = "1"
