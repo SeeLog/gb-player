@@ -1233,14 +1233,14 @@ dependencies = [
 
 [[package]]
 name = "gb-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "gb-music"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gb-core",
  "gba-core",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "gb-player"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "cpal",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "gba-core"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "gdk"
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "nds-core"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "new_debug_unreachable"
