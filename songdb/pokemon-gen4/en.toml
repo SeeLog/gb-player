@@ -7,6 +7,7 @@
 "heartgold-soulsilver" = "Pokémon HeartGold / SoulSilver"
 
 [songs]
+test_title = "Title Screen (Test)"
 dummy = "Mystery Zone"
 town01_d = "Twinleaf Town (Day)"
 town02_d = "Sandgem Town (Day)"

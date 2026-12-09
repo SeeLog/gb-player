@@ -6,6 +6,7 @@
 "black2-white2" = "ポケットモンスター ブラック2・ホワイト2"
 
 [songs]
+bgm_dummy = "セッカシティ（ダミー）"
 bgm_title = "王になった日"
 bgm_title01 = "A New Adventure!"
 bgm_pokemon_theme = "タイトル"

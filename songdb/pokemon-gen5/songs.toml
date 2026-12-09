@@ -6,7 +6,7 @@ id = "black-white"
 titles = ["POKEMON B", "POKEMON W"]
 songs = [
     { id = 3, key = "pv_end", hidden = true },
-    { id = 1000, key = "bgm_dummy", hidden = true },
+    { id = 1000, key = "bgm_dummy" },
     { id = 1001, key = "bgm_silence_field", hidden = true },
     { id = 1002, key = "bgm_silence_dungeon", hidden = true },
     { id = 1003, key = "bgm_title" },
@@ -224,7 +224,7 @@ id = "black2-white2"
 titles = ["POKEMON B2"]
 songs = [
     { id = 3, key = "pv_end", hidden = true },
-    { id = 1000, key = "bgm_dummy", hidden = true },
+    { id = 1000, key = "bgm_dummy" },
     { id = 1001, key = "bgm_silence_field", hidden = true },
     { id = 1002, key = "bgm_silence_dungeon", hidden = true },
     { id = 1003, key = "bgm_title" },
