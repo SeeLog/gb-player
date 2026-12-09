@@ -11,6 +11,9 @@ songdb/
     en.toml          song key -> English title
     ja.toml          song key -> Japanese title
   pokemon-gen2/      Gold, Silver, Crystal (Gen 2 sound engine)
+  pokemon-gen3/      Ruby, Sapphire, Emerald, FireRed, LeafGreen (GBA)
+  pokemon-gen4/      Diamond, Pearl, Platinum, HeartGold, SoulSilver (DS)
+  pokemon-gen5/      Black, White, Black 2, White 2 (DS)
     ...
 ```
 
@@ -31,6 +34,7 @@ songs = [
 ```
 
 - Gen 2 has no `bank`, only the song number: `{ id = 0x1C, key = "pallet_town" }`.
+- DS games also have only `id`, the sequence number in the ROM's sound archive, and are matched by `titles` (the ROM header's game title) alone. Their song keys are the archive's own names (`SEQ_TOWN01_D` becomes `town01_d`), and a sequence that isn't listed shows that name.
 - `intro` and `loop` (seconds), or `end` (the length of a song that doesn't loop, in seconds), replace the automatic analysis.
 - Songs with `hidden = true` are left out of the list, for example a sound effect that looks like a song.
 - A ROM whose title and checksum match no game is treated as the game whose `songs` name the most of the songs found in it.
@@ -48,7 +52,7 @@ pallet_town = "Pallet Town Theme"
 
 - A song with no entry shows its English title, or its song key if that is missing too, so a partial translation is fine.
 - A key that isn't in `songs.toml` fails the tests, which catches typos.
-- Titles are the official ones: the Pokémon Game Sound Library for Gen 1, and for Gen 2 the HeartGold & SoulSilver soundtrack's title for the arrangement of the same song. Songs that aren't listed there, or whose match is uncertain, have a name describing the place or scene.
+- Titles are the official ones: the Pokémon Game Sound Library for Gen 1, and for Gen 2 the HeartGold & SoulSilver soundtrack's title for the arrangement of the same song. For the DS games they are the titles in each game's Super Music Collection. Songs that aren't listed there, or whose match is uncertain, have a name describing the place or scene.
 
 When you add a language, also add a line to `BUILTIN` and `LANGUAGES` in `crates/gb-music/src/songdb.rs`.
 
